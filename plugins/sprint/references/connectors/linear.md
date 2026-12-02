@@ -1,0 +1,34 @@
+# Linear connector
+
+Items are **issues**; sprints are **cycles**. Read through the session's **Linear** connector
+(claude.ai Linear MCP). Settings: `workspace` (url key, as in `linear.app/<workspace>`), `team` (key).
+
+## Is it connected?
+
+Look for Linear tools in the session (names containing `Linear`, e.g. `get_issue`, `list_issues`).
+
+- Tools present: make one read-only call (the current user, or `list_teams`). Works → connected.
+- Only an `authenticate` tool for Linear: not connected. Call it; give the person the sign-in link,
+  wait for them to finish, call `complete_authentication` if offered, then retry.
+- No Linear tools at all: tell the person to add the Linear connector at claude.ai → Settings →
+  Connectors (or `/mcp` in Claude Code), then restart the session. Stop.
+
+## Settings choices
+
+- `team`: from `list_teams`.
+- `workspace`: from any issue's url (`https://linear.app/<workspace>/issue/...`).
+
+## Reads
+
+| Need | Call |
+|---|---|
+| Current cycle (name/number, start, end) | the team's active cycle (`list_cycles` for the team, the one whose dates contain today) |
+| My issues in it | `list_issues` for the team, assignee me, cycle = current |
+| One issue | `get_issue` with the identifier; its comments |
+
+Map to `SPRINT add`: `--title` title, `--type` first label or "Issue", `--priority` priority name,
+`--tool-status` workflow state name, `--summary` 3–6 lines from the description and comments.
+
+## Writes
+
+Changing state, editing or commenting changes Linear: only on the person's go, each time. Log it.

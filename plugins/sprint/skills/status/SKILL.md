@@ -1,0 +1,30 @@
+---
+description: Overview of the current sprint and of the item this session works on — sync with the tool (Jira, Linear…), show where things stopped and the next step, and resume work after a restart. Use when the person runs /sprint:status, says "let's continue my sprint", "where were we", "resume", or opens a sprint session.
+argument-hint: "[<ID>]"
+allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion
+---
+
+# sprint:status — this session's work, and how to resume it
+
+`SPRINT = python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sprint.py" -C <project root>`. No `.sprint.json`
+→ say so and suggest `/sprint:connect`. Stop.
+
+1. **Pull** the project holding the logs if its rules say to (e.g. `git pull`), so another
+   machine's or session's updates are in.
+2. **Sync** with the tool: [sync.md](../../references/sync.md).
+3. **This session's item:**
+   - an `<ID>` argument, or an item this session already worked on in this conversation → that one;
+   - otherwise the items in progress (`SPRINT sessions --json`): none → the next Not started item in
+     the agreed order is the proposal; one → that one; several → ask which one this session takes
+     (numbered list with each one's where it stopped), unless the person already said.
+4. **Read it in full:** `SPRINT show <ID>` (Plan, Decisions, the whole Log). If it has a worktree,
+   run `git -C <worktree> status --short` and `git -C <worktree> log --oneline -5`, and compare with
+   the log: work done after the last log line (uncommitted changes, new commits) is logged now as
+   "Found on resume: …", never lost.
+5. **Show** — in this order, short:
+   - bold first line: the item (link, title) and its status, local and in the tool;
+   - where it stopped and the next step, from the file (plus anything found in step 4);
+   - the sprint: `SPRINT sprint` table rows that matter (other open items, order), and open questions;
+   - one closing line: `➡️ <next step>` or `❓ <the question that is the person's>`.
+
+From here on, every step on this item is logged as [logging.md](../../references/logging.md) says.

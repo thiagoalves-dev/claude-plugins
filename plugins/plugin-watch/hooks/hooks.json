@@ -1,0 +1,17 @@
+{
+  "description": "plugin-watch: check installed plugins against their marketplaces at session start",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/watch.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

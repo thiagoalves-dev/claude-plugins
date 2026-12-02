@@ -1,0 +1,27 @@
+{
+  "name": "thiago",
+  "owner": {
+    "name": "Thiago Alves"
+  },
+  "description": "Claude Code plugins by Thiago Alves.",
+  "plugins": [
+    {
+      "name": "todo",
+      "source": "./plugins/todo",
+      "version": "0.8.0",
+      "description": "One to-do list per project: /todo:list, /todo:next, /todo:new, /todo:connect, /todo:rules. Built-in integrations (Trello, Gmail, Linear, Slack, phone form) plus your own custom ones, enabled per project."
+    },
+    {
+      "name": "plugin-watch",
+      "source": "./plugins/plugin-watch",
+      "version": "0.1.0",
+      "description": "Tells you at session start when an installed plugin is behind its marketplace, with the update commands. /plugin-watch:check for a full report."
+    },
+    {
+      "name": "sprint",
+      "source": "./plugins/sprint",
+      "version": "0.1.0",
+      "description": "Sprint work from Jira (Linear next): /sprint:connect, /sprint:status, /sprint:sessions, /sprint:start. One Markdown file per ticket or issue with a dated log, and a generated STATUS.md, so work resumes after a restart and every session's progress is visible."
+    }
+  ]
+}

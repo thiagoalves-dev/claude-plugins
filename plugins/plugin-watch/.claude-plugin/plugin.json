@@ -1,0 +1,6 @@
+{
+  "name": "plugin-watch",
+  "version": "0.1.0",
+  "description": "Tells you at session start when an installed Claude Code plugin is behind its marketplace, with the /plugin update command to run. /plugin-watch:check for a full report.",
+  "author": { "name": "Thiago Alves" }
+}

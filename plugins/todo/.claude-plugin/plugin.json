@@ -1,0 +1,6 @@
+{
+  "name": "todo",
+  "version": "0.8.0",
+  "description": "One to-do list per project, with per-project integrations: /todo:list, /todo:next, /todo:new, /todo:connect, /todo:rules.",
+  "author": { "name": "Thiago Alves" }
+}
