@@ -14,8 +14,8 @@
     {
       "name": "plugin-watch",
       "source": "./plugins/plugin-watch",
-      "version": "0.1.0",
-      "description": "Tells you at session start when an installed plugin is behind its marketplace, with the update commands. /plugin-watch:check for a full report."
+      "version": "0.2.0",
+      "description": "Tells you at session start when an installed plugin is behind its marketplace, and carries plugin requests between projects: /plugin-watch:request, /plugin-watch:requests, /plugin-watch:check."
     },
     {
       "name": "sprint",
