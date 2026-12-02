@@ -19,6 +19,43 @@ project, on any machine) runs the current version of its plugins.
 
 It never updates anything itself: you run the `/plugin` commands.
 
+## Plugin requests: the loop between projects
+
+When you use plugins in one project (say, a work assistant) and build them in another, the
+project that hits a problem doesn't change the plugin; it files a **request**, and the project
+that builds the plugins picks it up.
+
+```
+user project                         dev project
+/plugin-watch:request ──► plugin-requests/<date>-<slug>.md
+                                     session start: "Open plugin requests (1 from assistant): …"
+                                     /plugin-watch:requests → build it → release
+                          ◄── done   /plugin-watch:requests done <id> "<plugin> <version>"
+session start: "Plugin updates available: …" → update
+```
+
+| Command | Side | What it does |
+|---|---|---|
+| `/plugin-watch:request <plugin> <need>` | user | Writes a request file: plugin, installed version, Problem, Expected, Repro and a **Public summary** with neutral values only (the one part that may reach a public plugin repo) |
+| `/plugin-watch:requests [<id> \| done <id> <version>]` | dev | Lists open requests from every source, shows one, closes it with the version that shipped it (written back to the source) |
+
+Settings, in `.plugin-watch.json` at each project's root:
+
+```json
+{"requests_dir": "plugin-requests"}
+```
+
+```json
+{"request_sources": ["acme/assistant:plugin-requests",
+                     {"name": "other", "dir": "../other-project/plugin-requests"}]}
+```
+
+`requests_dir` (default `plugin-requests`) is where `request` writes. `request_sources` makes a
+project the dev side: GitHub folders are read and written with `gh api` (the requests stay in the
+user project's repo, private if it is), local folders directly. Only a project with
+`request_sources` hears about open requests at session start; an unreachable source never blocks
+it.
+
 ## How it finds the latest version
 
 | Marketplace source | Read from |
@@ -44,6 +81,7 @@ Enable auto-update): plugin-watch then only speaks up when an update didn't land
 
 ## Development
 
-`python3 -m unittest discover plugins/plugin-watch/tests` (standard library only, no network).
+`python3 -m unittest discover -s plugins/plugin-watch/tests` (standard library only, no network;
+`gh` is faked).
 For plugin authors: **bump the version on every change** (plugin.json and the marketplace entry);
 plugin-watch, like Claude Code's own updater, compares versions.

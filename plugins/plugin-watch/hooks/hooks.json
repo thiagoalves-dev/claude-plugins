@@ -1,5 +1,5 @@
 {
-  "description": "plugin-watch: check installed plugins against their marketplaces at session start",
+  "description": "plugin-watch: plugins behind their marketplace, and open plugin requests, at session start",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/watch.py\"",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/plugin_requests.py\" hook",
             "timeout": 20
           }
         ]
