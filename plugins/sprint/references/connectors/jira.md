@@ -28,11 +28,12 @@ Look for Atlassian tools in the session (names containing `Atlassian` with `getJ
 | Need | Call |
 |---|---|
 | Active sprint (name, start, end, goal) | the `Sprint` custom field of any ticket in it (`view: full`, fields incl. the Sprint field: entry with `state: active` and `boardId` = board), or `discover` "active sprint of a board" → `executeRead` |
-| My tickets in it | `searchJiraIssuesUsingJql`: `project = <project> AND sprint in openSprints() AND (<filter>) ORDER BY rank`, `<filter>` = the `filter` setting or `assignee = currentUser()`; fields `summary, status, issuetype, priority` |
-| Tickets already in the folder | `searchJiraIssuesUsingJql`: `key in (<ids>)`, same fields: they stay tracked even when not assigned in Jira |
+| My tickets in it | `searchJiraIssuesUsingJql`: `project = <project> AND sprint in openSprints() AND (<filter>) ORDER BY rank`, `<filter>` = the `filter` setting or `assignee = currentUser()`; fields `summary, status, issuetype, priority, assignee` |
+| Tickets already in the folder | `searchJiraIssuesUsingJql`: `key in (<ids>)`, the same fields plus the Sprint field: they stay tracked even when not assigned in Jira. `--mine`: the assignee's `accountId` is the connected user's (`atlassianUserInfo`). `--in-sprint`: the Sprint field has an entry with `state: active` for the board |
+| Who changed it | `getJiraIssue` with `expand: changelog`: the newest history entry whose item `field` is `assignee` (or `Sprint`) gives `author.displayName` and `created` |
 | One ticket | `getJiraIssue` with the key; `listJiraIssueComments` for the thread |
 
-Map to `SPRINT add`: `--title` summary, `--type` issue type, `--priority` priority (skip "None" and "Blank"),
+Map to `SPRINT add` / `update`: `--title` summary, `--assignee` the assignee's display name (empty when unassigned), `--type` issue type, `--priority` priority (skip "None" and "Blank"),
 `--tool-status` status name, `--summary` 3–6 lines written from the description and comments (no
 personal data). The link is built from `site`.
 

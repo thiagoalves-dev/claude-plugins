@@ -24,9 +24,11 @@ Look for Linear tools in the session (names containing `Linear`, e.g. `get_issue
 |---|---|
 | Current cycle (name/number, start, end) | the team's active cycle (`list_cycles` for the team, the one whose dates contain today) |
 | My issues in it | `list_issues` for the team, assignee me, cycle = current |
+| Issues already in the folder | `get_issue` for each id: its assignee (`--mine`: the current user's id) and cycle (`--in-sprint`: the current cycle) |
+| Who changed it | the issue's history: the newest assignee (or cycle) change gives the actor and the time |
 | One issue | `get_issue` with the identifier; its comments |
 
-Map to `SPRINT add`: `--title` title, `--type` first label or "Issue", `--priority` priority name,
+Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's name (empty when unassigned), `--type` first label or "Issue", `--priority` priority name,
 `--tool-status` workflow state name, `--summary` 3–6 lines from the description and comments.
 
 ## Writes

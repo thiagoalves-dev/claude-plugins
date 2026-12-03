@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 2026-12-03
+
+- **Sync notices when an item stops being yours.** Tracked items now record their **Assignee**.
+  When one is unassigned from you, reassigned or moved out of the sprint (even with no status
+  change), sync logs it, sets a ⚠️ **Attention** flag with who changed it and when (from the item's
+  history), reports it, and proposes Paused or Dropped on your go. Setting the item Paused, Dropped
+  or Done clears the flag.
+- New `sprint.py update <ID>`: the comparison sync used to do by hand, in code and tested.
+- `STATUS.md` gets a "Needs attention" section; `/sprint:sessions` shows the flag.
+- 0.1.0 item files get their Assignee on the first sync; one already assigned to someone else is
+  flagged then.
+
 ## 0.1.0 — 2026-12-02
 
 - First version. `/sprint:connect` (Jira and Linear connectors: checks the session connector and

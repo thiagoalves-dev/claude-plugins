@@ -12,6 +12,11 @@
   question add TEXT | question resolve N  open questions of the current sprint
   add ID --title T [--url U] [--type T] [--priority P] [--tool-status S] [--repo R]
          [--summary TEXT]                 new item file in the current sprint
+  update ID [--tool-status S] [--type T] [--priority P] [--assignee A] [--mine yes|no]
+            [--in-sprint yes|no] [--by WHO] [--at WHEN]
+                                          sync one tracked item: logs status and assignee changes,
+                                          flags (Attention) when it's no longer the person's or
+                                          left the sprint
   carry ID                                move an unfinished item into the current sprint
   show ID                                 one item as JSON
   set ID --field NAME=VALUE...            change fields (Local status, Worktree, Branch, PR…)
@@ -36,9 +41,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sprintlib import connectors  # noqa: E402
-from sprintlib.item import CLOSED, FormatError, Item  # noqa: E402
+from sprintlib.item import CLOSED, EMPTY, FormatError, Item  # noqa: E402
 from sprintlib.project import NoProject, NoSprint, Project, stamp  # noqa: E402
 from sprintlib.status import render_status, session_rows, sessions_table, write_status  # noqa: E402
+
+
+QUIET = CLOSED | {"Paused"}  # statuses that need no flag: the person already decided
+UNASSIGNED = "Unassigned"
 
 
 def out(obj) -> None:
@@ -66,6 +75,35 @@ def apply_status(item: Item, status: str) -> None:
         item.set("Started", stamp()[:10])
     if status in CLOSED and not item.get("Finished"):
         item.set("Finished", stamp()[:10])
+    if status in QUIET:
+        item.set("Attention", "")  # the person decided: paused, dropped or done
+
+
+def yes(v):
+    return None if v is None else v.lower() in ("yes", "y", "true", "1")
+
+
+def attention_for(item: Item, mine, in_sprint, by: str, at: str) -> str:
+    """The flag an item needs now: no longer the person's, or out of the sprint. Keeps the
+    existing text (with its who/when) while the reason stays the same."""
+    if item.status in QUIET:
+        return ""
+    if mine is None and in_sprint is None:  # nothing read about it: leave the flag as it is
+        return item.get("Attention")
+    reasons = []
+    if mine is False:
+        who = item.get("Assignee")
+        reasons.append(f"Reassigned to {who}" if who and who != UNASSIGNED else "Unassigned from you")
+    if in_sprint is False:
+        reasons.append("Moved out of the sprint")
+    if not reasons:
+        return ""
+    base = "; ".join(reasons)
+    current = item.get("Attention")
+    if current.startswith(base):
+        return current
+    meta = (f" on {at}" if at else "") + (f" by {by}" if by else "")
+    return f"{base}{meta}: pause or drop?"
 
 
 def save(proj: Project, item: Item, sprint=None) -> Path:
@@ -170,8 +208,8 @@ def cmd_add(proj, a):
     d = proj.current_sprint()
     item = Item(id=a.id, title=a.title)
     item.set("Link", a.url or proj.url(a.id) or "")
-    for field, val in (("Type", a.type), ("Priority", a.priority), ("Tool status", a.tool_status),
-                       ("Repo", a.repo)):
+    for field, val in (("Type", a.type), ("Priority", a.priority), ("Assignee", a.assignee),
+                       ("Tool status", a.tool_status), ("Repo", a.repo)):
         if val:
             item.set(field, val)
     item.set("Local status", "Not started")
@@ -185,6 +223,45 @@ def cmd_add(proj, a):
         proj.save_meta(d, meta)
         write_status(proj, d)
     out({"ok": True, "file": str(path)})
+
+
+def cmd_update(proj, a):
+    """Bring one tracked item up to date with what sync read from the tool."""
+    conn = proj.connector
+    item = load(proj, a.id)
+    changes, by_at = [], (f" on {a.at}" if a.at else "") + (f" by {a.by}" if a.by else "")
+    for field, val in (("Type", a.type), ("Priority", a.priority)):
+        if val and val != item.get(field):
+            changes.append(f"{field}: {item.get(field) or EMPTY} → {val}")
+            item.set(field, val)
+    if a.tool_status and a.tool_status != item.get("Tool status"):
+        old = item.get("Tool status")
+        item.set("Tool status", a.tool_status)
+        if old:
+            line = f"{conn.label} status: {old} → {a.tool_status}"
+            changes.append(line)
+            item.append("Log", f"- {stamp()} — {line}.")
+    if a.assignee is not None:
+        new = a.assignee or UNASSIGNED
+        old = item.get("Assignee")
+        item.set("Assignee", new)
+        if old and old != new:
+            line = f"Assignee: {old} → {new}{by_at}"
+            changes.append(line)
+            item.append("Log", f"- {stamp()} — {line}.")
+    in_sprint = yes(a.in_sprint)
+    before = item.get("Attention")
+    flag = attention_for(item, yes(a.mine), in_sprint, a.by or "", a.at or "")
+    if flag != before:
+        item.set("Attention", flag)
+        if flag:
+            changes.append(f"⚠️ {flag}")
+            item.append("Log", f"- {stamp()} — ⚠️ {flag}")
+        else:
+            changes.append("Attention cleared")
+            item.append("Log", f"- {stamp()} — Attention cleared (yours again and in the sprint).")
+    save(proj, item)
+    out({"ok": True, "id": a.id, "changes": changes, "attention": item.get("Attention")})
 
 
 def cmd_carry(proj, a):
@@ -303,7 +380,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("question"); s.add_argument("action", choices=["add", "resolve"])
     s.add_argument("text", nargs="+")
     s = sub.add_parser("add"); s.add_argument("id"); s.add_argument("--title", required=True)
-    for opt in ("url", "type", "priority", "tool-status", "repo", "summary"):
+    for opt in ("url", "type", "priority", "tool-status", "repo", "summary", "assignee"):
+        s.add_argument(f"--{opt}")
+    s = sub.add_parser("update"); s.add_argument("id")
+    for opt in ("tool-status", "type", "priority", "assignee", "mine", "in-sprint", "by", "at"):
         s.add_argument(f"--{opt}")
     s = sub.add_parser("carry"); s.add_argument("id")
     s = sub.add_parser("show"); s.add_argument("id")
@@ -322,7 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
 COMMANDS = {
     "connectors": cmd_connectors, "init": cmd_init, "config": cmd_config,
     "sprint-new": cmd_sprint_new, "sprint": cmd_sprint, "order": cmd_order,
-    "question": cmd_question, "add": cmd_add, "carry": cmd_carry, "show": cmd_show,
+    "question": cmd_question, "add": cmd_add, "update": cmd_update, "carry": cmd_carry, "show": cmd_show,
     "set": cmd_set, "log": cmd_log, "decide": cmd_decide, "status": cmd_status,
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
 }

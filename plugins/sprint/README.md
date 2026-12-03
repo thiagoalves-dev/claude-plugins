@@ -7,6 +7,9 @@ session, another machine) and pick up exactly where you left off.
   Everything the plugin says uses that tool's words.
 - Each item gets its own Markdown file with a field table, Summary, Plan, Decisions and a dated
   **Log**. The agent logs every prompt, step, piece of feedback and decision there.
+- Sync keeps every tracked item's tool status and **assignee** current. When an item is unassigned
+  from you, given to someone else or moved out of the sprint, it gets a ⚠️ flag naming who and when,
+  and you're asked whether to pause or drop it.
 - `STATUS.md` in the sprint folder is generated from the item files: what is in progress, where it
   stopped, the next step, the agreed order, open questions and the history of finished items.
 

@@ -22,6 +22,8 @@ allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion
    the log: work done after the last log line (uncommitted changes, new commits) is logged now as
    "Found on resume: …", never lost.
 5. **Show** — in this order, short:
+   - items with a ⚠️ Attention flag first (`## Needs attention` in `SPRINT sprint`): each with its
+     flag and the proposal to set it Paused or Dropped, on the person's go;
    - bold first line: the item (link, title) and its status, local and in the tool;
    - where it stopped and the next step, from the file (plus anything found in step 4);
    - the sprint: `SPRINT sprint` table rows that matter (other open items, order), and open questions;

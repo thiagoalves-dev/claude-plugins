@@ -20,7 +20,7 @@
     {
       "name": "sprint",
       "source": "./plugins/sprint",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "Sprint work from Jira (Linear next): /sprint:connect, /sprint:status, /sprint:sessions, /sprint:start. One Markdown file per ticket or issue with a dated log, and a generated STATUS.md, so work resumes after a restart and every session's progress is visible."
     }
   ]
