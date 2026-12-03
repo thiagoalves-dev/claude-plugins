@@ -29,6 +29,8 @@ SPRINT set <ID> --field "Worktree=<path>" --field "Branch=<name>" --field "PR=<u
 - `--stopped` and `--next` are what a new session reads first: make them specific enough to resume
   from cold ("test for the timeout written, failing as expected; next: the fix in the session config").
 - Local statuses: Not started, In progress, Paused, In review, Blocked, Done, Dropped.
+- **Attention** is set by sync (`SPRINT update`) when an item is no longer the person's or left the
+  sprint; setting the item Paused, Dropped or Done clears it.
 - The plan goes into the item's `## Plan` section (edit the file; keep the field table and headings).
 - No personal data in logs: use the tool's ids, work-order ids, never customer names.
 - The CLI rewrites STATUS.md on every write. Never edit STATUS.md by hand.

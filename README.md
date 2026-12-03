@@ -9,7 +9,7 @@
 |---|---|---|---|
 | [`todo`](plugins/todo) | 0.8.0 | One to-do list per project. Pulls items in from Trello, Gmail, Linear, Slack and a phone form, plus your own custom integrations, enabled per project | [README](plugins/todo/README.md) · [integrations](plugins/todo/docs/integrations.md) · [development](plugins/todo/docs/development.md) · [changelog](plugins/todo/CHANGELOG.md) |
 | [`plugin-watch`](plugins/plugin-watch) | 0.2.0 | Tells you at session start when an installed plugin is behind its marketplace, and carries plugin requests from the projects that use the plugins to the one that builds them | [README](plugins/plugin-watch/README.md) · [changelog](plugins/plugin-watch/CHANGELOG.md) |
-| [`sprint`](plugins/sprint) | 0.1.0 | Sprint work from Jira (Linear next). One logged Markdown file per ticket or issue and a generated STATUS.md, so any session can resume and you can see what every session is doing | [README](plugins/sprint/README.md) · [development](plugins/sprint/docs/development.md) · [changelog](plugins/sprint/CHANGELOG.md) |
+| [`sprint`](plugins/sprint) | 0.2.0 | Sprint work from Jira (Linear next). One logged Markdown file per ticket or issue and a generated STATUS.md, so any session can resume and you can see what every session is doing | [README](plugins/sprint/README.md) · [development](plugins/sprint/docs/development.md) · [changelog](plugins/sprint/CHANGELOG.md) |
 
 ## Install
 

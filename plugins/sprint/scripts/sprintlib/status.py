@@ -46,7 +46,7 @@ def session_rows(proj: Project) -> List[dict]:
             "local_status": it.status, "tool_status": it.get("Tool status"),
             "where": it.get("Where it stopped"), "next": it.get("Next step"),
             "worktree": it.get("Worktree"), "branch": it.get("Branch"), "pr": it.get("PR"),
-            "updated": it.get("Updated"), "last_log": last_log(it),
+            "updated": it.get("Updated"), "last_log": last_log(it), "attention": it.get("Attention"),
         })
     rows.sort(key=lambda r: r["updated"], reverse=True)
     return rows
@@ -62,7 +62,8 @@ def sessions_table(proj: Project) -> str:
     for n, r in enumerate(rows, 1):
         label = f"[{r['id']}]({r['url']})" if r["url"] else r["id"]
         out.append(f"| {n} | {label} {cell(short(r['title'], 50))} | {r['local_status']} | "
-                   f"{cell(short(r['where'] or r['last_log']))} | {cell(short(r['next'], 60))} | "
+                   f"{cell(('⚠️ ' + short(r['attention'])) if r['attention'] else short(r['where'] or r['last_log']))} | "
+                   f"{cell(short(r['next'], 60))} | "
                    f"{r['updated'] or '—'} |")
     return "\n".join(out)
 
@@ -81,6 +82,11 @@ def render_status(proj: Project, sprint: Path) -> str:
            "", f"Updated: {stamp()}"]
     if meta.get("goal"):
         out += ["", f"Goal: {meta['goal']}"]
+
+    flagged = [it for it in items if it.get("Attention")]
+    if flagged:
+        out += ["", "## Needs attention", ""]
+        out += [f"- ⚠️ {link(proj, it)} — {it.get('Attention')}" for it in flagged]
 
     active = [it for it in items if it.status in ACTIVE]
     out += ["", "## Now", ""]

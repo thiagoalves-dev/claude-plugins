@@ -198,6 +198,67 @@ class Cli(unittest.TestCase):
         self.assertIn("| Done | 2026-12-02 |", status)
         self.assertEqual(self.C("sessions")[1].strip(), "No tickets in progress.")
 
+    def U(self, *args):
+        code, out, err = self.C("update", "PROJ-1", *args)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def test_update_flags_an_item_unassigned_from_the_person(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "Fix the login timeout", "--assignee", "Alex", "--tool-status", "Open")
+        self.C("set", "PROJ-1", "--field", "Local status=In progress")
+        # nothing changed: no changes, no log line
+        log_before = json.loads(self.C("show", "PROJ-1")[1])["sections"]["Log"]
+        r = self.U("--tool-status", "Open", "--assignee", "Alex", "--mine", "yes", "--in-sprint", "yes")
+        self.assertEqual((r["changes"], r["attention"]), ([], ""))
+        self.assertEqual(json.loads(self.C("show", "PROJ-1")[1])["sections"]["Log"], log_before)
+        # unassigned in the tool, status unchanged
+        r = self.U("--tool-status", "Open", "--assignee", "", "--mine", "no", "--in-sprint", "yes",
+                   "--by", "Sam", "--at", "2026-12-02 10:15")
+        self.assertEqual(r["attention"], "Unassigned from you on 2026-12-02 10:15 by Sam: pause or drop?")
+        self.assertIn("Assignee: Alex → Unassigned on 2026-12-02 10:15 by Sam", r["changes"])
+        item = json.loads(self.C("show", "PROJ-1")[1])
+        self.assertEqual(item["fields"]["Assignee"], "Unassigned")
+        self.assertIn("⚠️ Unassigned from you", item["sections"]["Log"])
+        status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
+        self.assertIn("## Needs attention", status)
+        self.assertIn("⚠️ [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) — Unassigned from you", status)
+        self.assertIn("⚠️ Unassigned from you", self.C("sessions")[1])
+        # the next sync (no who/when read again) keeps the flag as it was
+        r = self.U("--tool-status", "Open", "--assignee", "", "--mine", "no", "--in-sprint", "yes")
+        self.assertEqual((r["changes"], r["attention"]),
+                         ([], "Unassigned from you on 2026-12-02 10:15 by Sam: pause or drop?"))
+        # the person pauses it: the flag clears and stays clear
+        self.C("set", "PROJ-1", "--field", "Local status=Paused")
+        self.assertEqual(json.loads(self.C("show", "PROJ-1")[1])["fields"]["Attention"], "")
+        r = self.U("--assignee", "", "--mine", "no", "--in-sprint", "yes")
+        self.assertEqual(r["attention"], "")
+
+    def test_update_reassigned_out_of_sprint_and_back(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t", "--assignee", "Alex")
+        r = self.U("--assignee", "Sam", "--mine", "no", "--in-sprint", "no", "--at", "2026-12-02")
+        self.assertEqual(r["attention"], "Reassigned to Sam; Moved out of the sprint on 2026-12-02: pause or drop?")
+        r = self.U("--assignee", "Alex", "--mine", "yes", "--in-sprint", "yes")
+        self.assertEqual(r["attention"], "")
+        self.assertIn("Attention cleared", r["changes"])
+        self.assertIn("Assignee: Sam → Alex", r["changes"])
+
+    def test_update_status_and_first_assignee_record(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t", "--tool-status", "Open")  # a 0.1.0 file: no Assignee yet
+        r = self.U("--tool-status", "In Progress", "--assignee", "Alex", "--mine", "yes", "--in-sprint", "yes",
+                   "--priority", "High")
+        self.assertEqual(r["changes"], ["Priority: — → High", "Jira status: Open → In Progress"])
+        item = json.loads(self.C("show", "PROJ-1")[1])
+        self.assertEqual(item["fields"]["Assignee"], "Alex")
+        self.assertNotIn("Assignee:", item["sections"]["Log"])  # first record: no change to log
+        self.assertIn("Jira status: Open → In Progress", item["sections"]["Log"])
+        # an old file that is already someone else's gets flagged on its first sync
+        self.C("add", "PROJ-2", "--title", "u")
+        code, out, _ = self.C("update", "PROJ-2", "--assignee", "Sam", "--mine", "no", "--in-sprint", "yes")
+        self.assertEqual(json.loads(out)["attention"], "Reassigned to Sam: pause or drop?")
+
     def test_questions(self):
         self.setup_sprint()
         self.C("question", "add", "Confirm", "drafts")

@@ -1,6 +1,8 @@
 {
   "name": "sprint",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sprint work from Jira (Linear next), one logged Markdown file per item so any session can resume: /sprint:connect, /sprint:status, /sprint:sessions, /sprint:start.",
-  "author": { "name": "Thiago Alves" }
+  "author": {
+    "name": "Thiago Alves"
+  }
 }
