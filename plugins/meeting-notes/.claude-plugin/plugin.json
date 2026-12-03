@@ -1,0 +1,8 @@
+{
+  "name": "meeting-notes",
+  "version": "0.1.0",
+  "description": "Import meeting notes from Google Drive, Gmail and Slack into one Markdown file per meeting, merged across sources, with an INDEX.md to search them: /meeting-notes:import.",
+  "author": {
+    "name": "Thiago Alves"
+  }
+}
