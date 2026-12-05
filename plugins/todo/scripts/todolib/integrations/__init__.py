@@ -245,6 +245,31 @@ def add_accounts(rows: List[dict], root: Path, cfgs: Dict[str, dict]) -> None:
             list(pool.map(look_up, rows))
 
 
+def _tag_prefix(line: str) -> Optional[str]:
+    """'[Trello · Board · List]' -> '[Trello · ': the part that names the integration."""
+    if line.startswith("[") and line.endswith("]") and " · " in line:
+        return line.split(" · ", 1)[0] + " · "
+    return None
+
+
+def _refresh(local: Item, ext: dict) -> bool:
+    """Mirror an open item's title, due date and source tag line (the first detail, e.g.
+    '[Trello · Board · List]') from the source. Returns whether anything changed."""
+    changed = False
+    title = (ext.get("title") or "").strip()
+    if title and title != local.title:
+        local.title, changed = title, True
+    if ext.get("due") != local.due:
+        local.due, changed = ext.get("due"), True
+    tag = (ext.get("details") or [None])[0]
+    prefix = _tag_prefix(tag) if tag else None
+    if prefix:
+        i = next((n for n, d in enumerate(local.details) if d.startswith(prefix) and _tag_prefix(d)), None)
+        if i is not None and local.details[i] != tag:
+            local.details[i], changed = tag, True
+    return changed
+
+
 def merge(todo: TodoList, name: str, kind: str, external: List[dict], today: str,
           cfg: Optional[dict] = None) -> dict:
     """Merge external items into the list. Returns what changed.
@@ -273,8 +298,7 @@ def merge(todo: TodoList, name: str, kind: str, external: List[dict], today: str
         elif not ext.get("done") and local.done:
             if report_done_drift:
                 drift.append({"id": local.id, "why": "done here, still open in source"})
-        elif ext.get("due") != local.due and not local.done:
-            local.due = ext.get("due")
+        elif not local.done and _refresh(local, ext):
             updated.append(local.id)
     seen = {f"{name}:{e['id']}" for e in external}
     if kind == "mirror":

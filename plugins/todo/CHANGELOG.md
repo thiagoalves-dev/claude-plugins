@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 — 2026-12-04
+
+- **Mirror items follow their source's title and tag line.** Sync now updates an open mirror item's
+  title and its `[Trello · Board · List]` (or `[Linear · State]`) detail line when they change in
+  the source, e.g. a renamed card, a renamed board or a card moved to another list. Other details
+  are kept. Before, only the due date was updated.
+
 ## 0.8.0 — 2026-12-02
 
 - **Gmail through the connector.** `/todo:connect gmail` with no credential file now reads Gmail
