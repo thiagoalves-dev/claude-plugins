@@ -56,7 +56,7 @@ Each integration is one of two kinds:
 
 | Kind | Behaviour | Integrations |
 |---|---|---|
-| **mirror** | The source is the truth. Sync adds missing items, updates due dates, and closes items whose source closed. Mismatches it won't fix itself are reported as *drift* | Trello, Linear |
+| **mirror** | The source is the truth. Sync adds missing items, updates titles, due dates and the source tag line (board · list), and closes items whose source closed. Mismatches it won't fix itself are reported as *drift* | Trello, Linear |
 | **capture** | The source only feeds new asks in. Sync adds; it never updates or closes anything | Gmail, Slack, Phone form |
 
 and runs in one of three modes:

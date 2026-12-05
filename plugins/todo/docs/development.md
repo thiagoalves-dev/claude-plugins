@@ -53,7 +53,7 @@ list items by `source = "<integration>:<id>"`:
 | Not on the list, open in source | add | add |
 | Not on the list, done in source | skip | skip |
 | On the list, done in source, open here | close (✅ today) | nothing |
-| On the list, due date changed in source | update | nothing |
+| On the list, title, due date or tag line (`[Trello · Board · List]`) changed in source | update | nothing |
 | Done here, open in source | drift (if `report_done_drift`) | nothing |
 | On the list, missing from source | drift | nothing |
 

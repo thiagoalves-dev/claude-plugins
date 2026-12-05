@@ -539,6 +539,23 @@ class FakeAdapterTest(CliTest):
         self.external = []
         self.assertIn("not in source", run("sync")[1]["synced"][0]["drift"][0]["why"])
 
+    def test_mirror_refreshes_title_and_tag(self):
+        Path("fake.env").write_text("FAKE_KEY=secret\n")
+        run("connect", "fake", "--credentials", "fake.env")
+        self.external = [{"id": "c1", "title": "Card one", "due": None, "done": False,
+                          "details": ["[Fake · Board · To do]"], "url": "https://t/c1"}]
+        run("sync")
+        it = self.items()[0]
+        run("set", it["id"], "--detail", "a note of mine")
+        # card renamed and moved to another board and list
+        self.external[0].update(title="Card one, renamed", details=["[Fake · New board · Doing]"])
+        self.assertEqual(run("sync")[1]["synced"][0]["updated"], [it["id"]])
+        it = self.items()[0]
+        self.assertEqual(it["title"], "Card one, renamed")
+        self.assertEqual(it["details"], ["[Fake · New board · Doing]", "https://t/c1", "a note of mine"])
+        # nothing new -> nothing updated
+        self.assertEqual(run("sync")[1]["synced"][0]["updated"], [])
+
     def test_capture_ingest_never_closes(self):
         cfg = json.loads(Path(".todo.json").read_text())
         cfg["integrations"]["cap"] = {"enabled": True}
