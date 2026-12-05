@@ -28,6 +28,12 @@
       "source": "./plugins/meeting-notes",
       "version": "0.1.0",
       "description": "Import meeting notes from Google Drive, Gmail and Slack into one Markdown file per meeting, merged across sources, with an INDEX.md: /meeting-notes:import."
+    },
+    {
+      "name": "weekly-planning",
+      "source": "./plugins/weekly-planning",
+      "version": "0.1.0",
+      "description": "Plan a week from your calendar, to-do list and Trello, following your project's own planning instructions; work blocks are created only after your go: /weekly-planning:run, /weekly-planning:config."
     }
   ]
 }
