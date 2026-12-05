@@ -11,6 +11,7 @@
 | [`plugin-watch`](plugins/plugin-watch) | 0.2.0 | Tells you at session start when an installed plugin is behind its marketplace, and carries plugin requests from the projects that use the plugins to the one that builds them | [README](plugins/plugin-watch/README.md) · [changelog](plugins/plugin-watch/CHANGELOG.md) |
 | [`sprint`](plugins/sprint) | 0.2.0 | Sprint work from Jira (Linear next). One logged Markdown file per ticket or issue and a generated STATUS.md, so any session can resume and you can see what every session is doing | [README](plugins/sprint/README.md) · [development](plugins/sprint/docs/development.md) · [changelog](plugins/sprint/CHANGELOG.md) |
 | [`meeting-notes`](plugins/meeting-notes) | 0.1.0 | Imports meeting notes from Google Drive, Gmail and Slack into one Markdown file per meeting, merged across sources, with an INDEX.md to search them | [README](plugins/meeting-notes/README.md) · [development](plugins/meeting-notes/docs/development.md) · [changelog](plugins/meeting-notes/CHANGELOG.md) |
+| [`weekly-planning`](plugins/weekly-planning) | 0.1.0 | Plans a week from your calendars, to-do list and Trello, following your project's own planning instructions, and creates the work blocks after your go | [README](plugins/weekly-planning/README.md) · [development](plugins/weekly-planning/docs/development.md) · [changelog](plugins/weekly-planning/CHANGELOG.md) |
 
 ## Install
 
@@ -20,6 +21,7 @@
 /plugin install plugin-watch@thiago
 /plugin install sprint@thiago
 /plugin install meeting-notes@thiago
+/plugin install weekly-planning@thiago
 ```
 
 From a local clone (changes show up without pushing; run `/plugin marketplace update thiago`
@@ -60,6 +62,7 @@ plugins/
 python3 -m unittest discover -s plugins/todo/tests      # tests
 python3 -m unittest discover -s plugins/sprint/tests
 python3 -m unittest discover -s plugins/meeting-notes/tests
+python3 -m unittest discover -s plugins/weekly-planning/tests
 claude plugin validate .                                # marketplace manifest
 claude plugin validate plugins/todo                     # one plugin
 ```

@@ -1,0 +1,8 @@
+{
+  "name": "weekly-planning",
+  "version": "0.1.0",
+  "description": "Plan a week from your calendar, to-do list and Trello, following your project's own planning instructions; work blocks are created only after your go: /weekly-planning:run, /weekly-planning:config.",
+  "author": {
+    "name": "Thiago Alves"
+  }
+}
