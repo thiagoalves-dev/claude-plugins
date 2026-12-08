@@ -16,6 +16,9 @@ free gaps and work blocks, the overlap check, the to-do list and Trello cards fo
   plan EVENTS.json --start D [--hours H] [--workdays mon,tue,…]
                                       free gaps per workday and the work blocks that fill the hours
   check BLOCKS.json EVENTS.json       blocks that overlap any event (must be empty before creating)
+  grid EVENTS.json --start D [--blocks BLOCKS.json]
+                                      the week as one Markdown table (days as columns, one row per
+                                      hour, identical hours merged, new blocks in bold, a Total row)
   todo --start D                      open to-do items for that week (todo plugin), grouped
   trello --start D                    Trello cards due that week or overdue, on every list
 
@@ -55,6 +58,10 @@ DEFAULTS = {
     "sources": {"calendar": True, "todo": True, "trello": True},
     "trello": {"credentials": "", "boards": []},
     "instructions": [],                 # the project's own planning instructions, in order
+    "grid_hours": {"start": "07:00", "end": "21:00"},   # rows of the draft table (`grid`)
+    "grid_hide": [],                    # event titles left out of the table (routine noise)
+    "grid_rename": {},                  # long title -> short label in the table, e.g. {"Client project": "Client"}
+    "grid_totals": [],                  # titles totalled in the Total row (default: block_title)
 }
 
 
@@ -252,6 +259,61 @@ def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
             "timezone": str(zone), "days": days}
 
 
+def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[dict]] = None) -> dict:
+    """The draft as one Markdown table: one column per day, one row per hour (consecutive hours with
+    the same cells merged), each cell = the titles of what overlaps that hour, new blocks in bold,
+    and a Total row with the hours per totalled title (meetings on work calendars count toward
+    block_title; overlaps inside one title are counted once)."""
+    zone = tz(cfg)
+    hide = {t.lower() for t in cfg.get("grid_hide", [])}
+    ren = cfg.get("grid_rename", {}) or {}
+    work_cals = {c.lower() for c in cfg.get("work_event_calendars", [])}
+    totals_for = list(cfg.get("grid_totals") or [cfg["block_title"]])
+    items = []   # (start, end, title, new)
+    for a, b, e in busy(events, zone):
+        title = (e.get("summary") or "").strip()
+        if title.lower() in hide:
+            continue
+        items.append((a, b, title, False, str(e.get("calendar", "")).lower() in work_cals))
+    for bl in blocks or []:
+        items.append((parse_dt(bl["start"], zone), parse_dt(bl["end"], zone), bl.get("title") or cfg["block_title"], True, False))
+    label = lambda t: ren.get(t, t)
+    days = [start + dt.timedelta(days=i) for i in range(7)]
+    h0, h1 = hm(cfg["grid_hours"]["start"]).hour, hm(cfg["grid_hours"]["end"]).hour
+    rows = []
+    for h in range(h0, h1):
+        cells = []
+        for d in days:
+            a = dt.datetime.combine(d, dt.time(h), zone); b = a + dt.timedelta(hours=1)
+            seen, parts = set(), []
+            for s0, e0, t, new, _ in sorted(items, key=lambda x: x[0]):
+                if s0 < b and e0 > a and t and t not in seen:
+                    seen.add(t)
+                    parts.append(f"**{label(t)}**" if new else label(t))
+            cells.append(" · ".join(parts))
+        if rows and rows[-1][2] == cells:
+            rows[-1][1] = h + 1
+        else:
+            rows.append([h, h + 1, cells])
+    total_cells, totals = [], []
+    for d in days:
+        day_tot = {}
+        for name in totals_for:
+            spans = [(max(s0, dt.datetime.combine(d, dt.time(0), zone)), min(e0, dt.datetime.combine(d + dt.timedelta(days=1), dt.time(0), zone)))
+                     for s0, e0, t, new, wk in items
+                     if s0.date() <= d <= e0.date() and (t == name or (wk and name == cfg["block_title"]))]
+            hrs = sum(((y - x) for x, y in merge_spans([s for s in spans if s[1] > s[0]])), dt.timedelta()).total_seconds() / 3600
+            if hrs:
+                day_tot[label(name)] = round(hrs, 2)
+        totals.append({"date": d.isoformat(), **day_tot})
+        total_cells.append(" · ".join(f"{k} {v:g}" for k, v in day_tot.items()) or "—")
+    lines = ["| Time | " + " | ".join(f"{DAYS[d.weekday()].capitalize()} {d.day}" for d in days) + " |",
+             "|" + "---|" * 8]
+    lines += [f"| {a:02d}–{b:02d} | " + " | ".join(c) + " |" for a, b, c in rows]
+    lines.append("| **Total** | " + " | ".join(total_cells) + " |")
+    return {"markdown": "\n".join(lines), "totals": totals}
+
+
 def check(blocks: List[dict], events: List[dict], zone) -> List[dict]:
     spans = busy(events, zone)
     hits = []
@@ -388,6 +450,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("plan"); p.add_argument("events"); p.add_argument("--start")
     p.add_argument("--hours", type=float); p.add_argument("--workdays")
     h = sub.add_parser("check"); h.add_argument("blocks"); h.add_argument("events")
+    g = sub.add_parser("grid"); g.add_argument("events"); g.add_argument("--start"); g.add_argument("--blocks")
     t = sub.add_parser("todo"); t.add_argument("--start")
     r = sub.add_parser("trello"); r.add_argument("--start")
     a = ap.parse_args(argv)
@@ -453,6 +516,8 @@ def main(argv=None) -> None:
         if wd and any(d not in DAYS for d in wd):
             die(f"workdays must be from {DAYS}")
         out(plan_week(cfg, read_json(a.events), parse_start(a.start), hours, wd))
+    elif a.cmd == "grid":
+        out(grid(cfg, read_json(a.events), parse_start(a.start), read_json(a.blocks) if a.blocks else None))
     elif a.cmd == "check":
         out({"overlaps": check(read_json(a.blocks), read_json(a.events), tz(cfg))})
     elif a.cmd == "todo":

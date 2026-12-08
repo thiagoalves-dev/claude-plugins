@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+- The draft is one table for the whole week: new `grid` command (days as columns, one row per hour,
+  identical hours merged, new blocks in bold, a Total row) and new settings `grid_hours`,
+  `grid_hide`, `grid_rename`, `grid_totals`.
+- What the project instructions find now shows right under the table as a highlighted
+  **🧭 Insights** section, each item a concrete change to the draft; the table is redrawn after
+  each round of changes until the go.
+
 ## 0.1.0 — 2026-12-04
 
 - First version: `/weekly-planning:run` plans next week or a later one the person picks, with the

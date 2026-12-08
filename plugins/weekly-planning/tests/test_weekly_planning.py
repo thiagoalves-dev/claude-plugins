@@ -155,6 +155,37 @@ class PlanTest(Base):
         self.assertEqual(self.run_cli("check", fine, events)["overlaps"], [])
 
 
+class GridTest(Base):
+    def test_table_merges_hours_bolds_new_blocks_and_totals(self):
+        self.configure(block_title="Office", work_event_calendars=["Job"],
+                       grid_hours={"start": "09:00", "end": "13:00"}, grid_hide=["Breakfast"],
+                       grid_rename={"Client project": "Client"}, grid_totals=["Office", "Client project"])
+        events = self.write("events.json", [
+            ev("Breakfast", "2026-12-07T09:00:00-06:00", "2026-12-07T09:30:00-06:00"),
+            ev("Standup", "2026-12-07T10:45:00-06:00", "2026-12-07T11:00:00-06:00", "Job"),
+            ev("Lunch", "2026-12-07T12:30:00-06:00", "2026-12-07T13:00:00-06:00"),
+            ev("Client project", "2026-12-12T10:00:00-06:00", "2026-12-12T12:00:00-06:00"),
+            ev("Holiday", "2026-12-08", "2026-12-09", all_day=True),
+        ])
+        blocks = self.write("blocks.json", [
+            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:30-06:00", "title": "Office"}])
+        g = self.run_cli("grid", events, "--blocks", blocks)
+        lines = g["markdown"].splitlines()
+        self.assertEqual(lines[0], "| Time | Mon 7 | Tue 8 | Wed 9 | Thu 10 | Fri 11 | Sat 12 | Sun 13 |")
+        self.assertEqual(lines[2], "| 09–10 |  |  |  |  |  |  |  |")          # breakfast hidden
+        self.assertEqual(lines[3], "| 10–11 | **Office** · Standup |  |  |  |  | Client |  |")
+        self.assertIn("| 12–13 | **Office** · Lunch |", lines[5])
+        self.assertTrue(lines[-1].startswith("| **Total** | Office 2.5 |"))  # standup inside the block: once
+        self.assertEqual(g["totals"][5], {"date": "2026-12-12", "Client": 2.0})
+
+    def test_identical_hours_merge(self):
+        self.configure(grid_hours={"start": "07:00", "end": "10:00"})
+        events = self.write("events.json", [ev("Gym", "2026-12-07T07:00:00-06:00", "2026-12-07T09:00:00-06:00")])
+        lines = self.run_cli("grid", events)["markdown"].splitlines()
+        self.assertEqual(lines[2], "| 07–09 | Gym |  |  |  |  |  |  |")
+        self.assertEqual(lines[3], "| 09–10 |  |  |  |  |  |  |  |")
+
+
 class SourcesTest(Base):
     def test_todo_groups(self):
         self.configure()

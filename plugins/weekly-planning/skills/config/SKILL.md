@@ -25,6 +25,9 @@ project root. Change it only through `WP set` and `WP instructions`; never edit 
    per-day changes), timezone, the calendar for new blocks (list the calendars through the
    calendar connector to offer the names), the calendars whose events count as work hours
    (`work_event_calendars`), and the sources to use.
+5. **The draft table** (`WP grid`): `grid_hours` (rows, default 07:00–21:00), `grid_hide` (titles
+   left out, e.g. routine items), `grid_rename` (long title → short label) and `grid_totals` (titles
+   summed in the Total row; default `block_title`).
 4. **Instructions** are plain text the planning run follows in order. Keep each one a single,
    self-contained ask ("Read utils/schedule.md and follow its rules", "Check the journal entries
    of the last two weeks and list patterns to plan around"). Paths are relative to the project.

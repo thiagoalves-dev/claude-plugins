@@ -1,7 +1,7 @@
 # weekly-planning — development
 
 ```
-scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, check, todo, trello
+scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, grid, check, todo, trello
 skills/run/SKILL.md            /weekly-planning:run
 skills/config/SKILL.md         /weekly-planning:config
 tests/test_weekly_planning.py  python3 -m unittest discover -s plugins/weekly-planning/tests
@@ -16,6 +16,13 @@ overlap check, to-do grouping and Trello filtering.
 merged into busy spans; events on `work_event_calendars` count toward the day's hours; the rest of
 the hours fill the free gaps from the earliest, skipping gaps shorter than `min_block_minutes`.
 `short_h` is what didn't fit. Event times may carry any offset; they're converted to `timezone`.
+
+**Draft table.** `grid` turns the events plus the proposed blocks into one Markdown table: a column
+per day, a row per hour from `grid_hours` (consecutive hours with identical cells merged), each
+cell the titles overlapping that hour in start order (`grid_hide` removes titles, `grid_rename`
+shortens them, new blocks in bold). The Total row sums, per day, the hours of each `grid_totals`
+title; events on `work_event_calendars` count toward `block_title`, and overlaps inside one title
+(a stand-up inside a work block) are counted once.
 
 **To-do list.** `todo` runs the `todo` plugin's `todo.py list --json`: a sibling checkout
 (`plugins/todo`), else the newest copy in the plugin cache (`$CLAUDE_CONFIG_DIR` or `~/.claude`),

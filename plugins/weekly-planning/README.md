@@ -21,9 +21,11 @@ free gaps and the to-dos for each day, and creates the calendar events only afte
    - **trello** — open cards due that week or overdue, on **every** list of the configured boards.
 4. **Your instructions**, in order, e.g. "Check the journal entries of the last two weeks and list
    patterns to plan around".
-5. **The plan:** one table per day (events, new work blocks, to-dos), notes from your
-   instructions, conflicts. Work blocks only go in free gaps; events on `work_event_calendars`
-   count toward the day's hours.
+5. **The draft:** the whole week as **one table** (days as columns, one row per hour, new blocks
+   in bold, a Total row), then **🧭 Insights** from your instructions, each with a change to the
+   draft you can take or leave, then the to-dos and conflicts. You adjust; the table is redrawn
+   until you say go. Work blocks only go in free gaps; events on `work_event_calendars` count
+   toward the day's hours.
 6. **On your go:** the blocks (and any to-dos you pick for their own slot) are checked for overlaps
    against every event, then created on `work_calendar`.
 
@@ -47,5 +49,9 @@ script's `set` / `instructions` commands), never by hand.
 | `sources` | all on | `calendar`, `todo`, `trello` |
 | `trello` | from `.todo.json` | `credentials` (env file with `TRELLO_API_KEY`, `TRELLO_TOKEN`) and `boards` |
 | `instructions` | `[]` | The project's planning instructions, followed in order |
+| `grid_hours` | `07:00`–`21:00` | Rows of the draft table |
+| `grid_hide` | `[]` | Event titles left out of the table (routine noise) |
+| `grid_rename` | `{}` | Long title → short label in the table, e.g. `{"Client project": "Client"}` |
+| `grid_totals` | `[]` | Titles summed in the Total row (empty = `block_title`) |
 
 Development notes: [docs/development.md](docs/development.md).

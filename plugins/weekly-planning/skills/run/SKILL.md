@@ -32,19 +32,25 @@ Nothing is created, moved or sent until the person says go on the final plan (st
    - **trello** — `WP trello --start <monday>`: cards due this week or overdue, on every list.
 5. **Project instructions:** follow every entry of `instructions` (in `WP config --show`), in
    order. They may ask you to read files, look for patterns (e.g. in a journal), apply rules or add
-   fixed items. Read-only, like everything before step 7. What each one found goes in the plan
-   under **Notes from your instructions**.
+   fixed items. Read-only, like everything before step 7. What each one found goes in the
+   **🧭 Insights** section of the draft (step 6), each with the change to the draft it suggests.
 6. **Draft:** `WP plan <events file> --start <monday> --hours <H> --workdays <days>` gives each
    workday's events, free gaps, proposed work blocks (`blocks`) and any shortfall (`short_h`).
    Adjust the blocks to what the instructions say (e.g. a lunch hour, no blocks before a given
-   time), then show the plan:
-   - one short table per workday: time · what (event, **new block**, or to-do) — new items marked;
-   - **To-dos for the week** by day: overdue and due items on their day (or the first workday),
-     plus Trello cards, each with its source;
-   - **Notes from your instructions** (patterns, warnings);
-   - **Conflicts**: days short of hours, items with no room.
-   Then ask: create the blocks as shown? And separately (numbered list): which to-dos get their own
-   calendar slot?
+   time) and write them to a blocks file. Then show the draft, in this order:
+   1. **The week, as one table:** `WP grid <events file> --start <monday> --blocks <blocks file>`
+      and print its `markdown` exactly as it comes (a real Markdown table, never inside a code
+      block): days as columns, one row per hour (identical hours merged), new blocks in **bold**,
+      a **Total** row. This table is the only way the draft is drawn: no per-day tables.
+   2. **🧭 Insights**, right under the table and clearly highlighted (its own `###` heading, named
+      after its source, e.g. "🧭 Journal Insights"): a numbered list, each item one pattern → one
+      concrete change to the draft ("move Tuesday's Client block to Saturday"), so the person can take
+      or leave each one.
+   3. **To-dos for the week** by day (overdue and due items on their day or the first workday, plus
+      Trello cards), each with its source; then **Conflicts** (days short of hours, items with no room).
+   Then ask which insight changes to apply and what else to adjust. Apply the changes, re-run
+   `WP grid` and show the table again until the person says go. Separately (numbered list): which
+   to-dos get their own calendar slot?
 7. **On the go:** write the final blocks (work blocks plus any approved to-do slots, each with
    `start`, `end`, `title`) to a file and run `WP check <blocks file> <events file>`. Any overlap →
    fix it and check again; never create an overlapping block. Then create each event with the
