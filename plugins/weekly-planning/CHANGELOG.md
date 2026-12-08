@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+- The draft is one table for the whole week (new `grid` command): all 7 days as columns, rows at the
+  real times where something changes on some day, one item per cell, conflicts as `⚠️ A + B`, new
+  blocks in bold, a Total row. New settings `grid_groups`, `grid_hide`, `grid_rename`, `grid_totals`,
+  `grid_hours`.
+- What the project instructions find shows right under the table as a highlighted **🧭 Insights**
+  section, each item a concrete change to the draft; the table is redrawn after each round of
+  changes until the go.
+- On a Monday, `weeks` also offers the week that starts that day.
+
 ## 0.1.0 — 2026-12-04
 
 - First version: `/weekly-planning:run` plans next week or a later one the person picks, with the
