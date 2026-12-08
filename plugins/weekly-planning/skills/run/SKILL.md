@@ -14,7 +14,8 @@ Nothing is created, moved or sent until the person says go on the final plan (st
 1. **Settings:** `WP config --show`. No `.weekly-planning.json` → say so in one line and suggest
    `/weekly-planning:config`; stop.
 2. **Which week:** a date in the arguments → that week. Otherwise `WP weeks --count 4` and ask with
-   AskUserQuestion: next week first, marked "(Recommended)", then the later weeks. A past week is
+   AskUserQuestion: next week first, marked "(Recommended)", then the later weeks; on a Monday the
+   list also has this week (`n: 0`), offered after next week. A past week is
    refused by `WP week`.
 3. **Hours and days:** one AskUserQuestion with two questions:
    - "Work hours per day?" — options: the configured `work_hours_per_day` first, marked
@@ -40,8 +41,11 @@ Nothing is created, moved or sent until the person says go on the final plan (st
    time) and write them to a blocks file. Then show the draft, in this order:
    1. **The week, as one table:** `WP grid <events file> --start <monday> --blocks <blocks file>`
       and print its `markdown` exactly as it comes (a real Markdown table, never inside a code
-      block): days as columns, one row per hour (identical hours merged), new blocks in **bold**,
-      a **Total** row. This table is the only way the draft is drawn: no per-day tables.
+      block). All 7 days as columns; rows are real time ranges that start a new row only where
+      something changes on some day; **one item per cell** (only `grid_groups` pairs share one);
+      empty cells "—"; times nobody planned get no row; new blocks in **bold**; a **Total** row.
+      Two things at once show as "⚠️ A + B": list them under Conflicts. This table is the only way
+      the draft is drawn: no per-day tables, no other layouts.
    2. **🧭 Insights**, right under the table and clearly highlighted (its own `###` heading, named
       after its source, e.g. "🧭 Journal Insights"): a numbered list, each item one pattern → one
       concrete change to the draft ("move Tuesday's Client block to Saturday"), so the person can take

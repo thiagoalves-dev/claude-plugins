@@ -87,6 +87,13 @@ class ConfigTest(Base):
 
 
 class WeekTest(Base):
+    def test_monday_also_offers_this_week(self):
+        self.configure()
+        with mock.patch.dict(os.environ, {"WEEKLY_PLANNING_TODAY": "2026-12-07"}):   # a Monday
+            w = self.run_cli("weeks", "--count", "2")["weeks"]
+        self.assertEqual([(x["start"], x["label"]) for x in w],
+                         [("2026-12-14", "next week"), ("2026-12-21", "in 2 weeks"), ("2026-12-07", "this week")])
+
     def test_weeks_start_next_monday(self):
         self.configure()
         w = self.run_cli("weeks", "--count", "3")["weeks"]
@@ -156,34 +163,47 @@ class PlanTest(Base):
 
 
 class GridTest(Base):
-    def test_table_merges_hours_bolds_new_blocks_and_totals(self):
+    def test_rows_follow_real_times_one_item_per_cell(self):
         self.configure(block_title="Office", work_event_calendars=["Job"],
-                       grid_hours={"start": "09:00", "end": "13:00"}, grid_hide=["Breakfast"],
-                       grid_rename={"Client project": "Client"}, grid_totals=["Office", "Client project"])
+                       grid_hide=["Hold"], grid_totals=["Office", "Client project"],
+                       grid_groups=[{"titles": ["Go to gym", "Gym"], "label": "Gym"},
+                                    {"titles": ["Breakfast", "Reading"], "label": "Breakfast · Reading"}])
         events = self.write("events.json", [
-            ev("Breakfast", "2026-12-07T09:00:00-06:00", "2026-12-07T09:30:00-06:00"),
+            ev("Go to gym", "2026-12-07T07:00:00-06:00", "2026-12-07T07:15:00-06:00"),
+            ev("Gym", "2026-12-07T07:15:00-06:00", "2026-12-07T08:30:00-06:00"),
+            ev("Breakfast", "2026-12-07T08:45:00-06:00", "2026-12-07T09:00:00-06:00"),
+            ev("Reading", "2026-12-07T09:00:00-06:00", "2026-12-07T09:15:00-06:00"),
             ev("Standup", "2026-12-07T10:45:00-06:00", "2026-12-07T11:00:00-06:00", "Job"),
-            ev("Lunch", "2026-12-07T12:30:00-06:00", "2026-12-07T13:00:00-06:00"),
+            ev("Hold", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00", "Job"),
+            ev("Dentist", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00"),
             ev("Client project", "2026-12-12T10:00:00-06:00", "2026-12-12T12:00:00-06:00"),
-            ev("Holiday", "2026-12-08", "2026-12-09", all_day=True),
+            ev("Holiday", "2026-12-09", "2026-12-10", all_day=True),
         ])
         blocks = self.write("blocks.json", [
-            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:30-06:00", "title": "Office"}])
+            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:00-06:00", "title": "Office"}])
         g = self.run_cli("grid", events, "--blocks", blocks)
         lines = g["markdown"].splitlines()
         self.assertEqual(lines[0], "| Time | Mon 7 | Tue 8 | Wed 9 | Thu 10 | Fri 11 | Sat 12 | Sun 13 |")
-        self.assertEqual(lines[2], "| 09–10 |  |  |  |  |  |  |  |")          # breakfast hidden
-        self.assertEqual(lines[3], "| 10–11 | **Office** · Standup |  |  |  |  | Client |  |")
-        self.assertIn("| 12–13 | **Office** · Lunch |", lines[5])
-        self.assertTrue(lines[-1].startswith("| **Total** | Office 2.5 |"))  # standup inside the block: once
-        self.assertEqual(g["totals"][5], {"date": "2026-12-12", "Client": 2.0})
+        self.assertEqual(lines[2], "| 07:00–08:30 | Gym | — | — | — | — | — | — |")              # pieces joined
+        self.assertEqual(lines[3], "| 08:45–09:15 | Breakfast · Reading | — | — | — | — | — | — |")  # gap 08:30–08:45 left out
+        self.assertEqual(lines[4], "| 10:00–10:45 | **Office** | — | — | — | — | Client project | — |")
+        self.assertEqual(lines[5], "| 10:45–11:00 | ⚠️ **Office** + Standup | — | — | — | — | Client project | — |")
+        self.assertEqual(lines[6], "| 11:00–12:00 | **Office** | — | — | — | — | Client project | — |")
+        self.assertEqual(lines[7], "| 12:00–13:00 | — | Dentist | — | — | — | — | — |")         # hold hidden
+        self.assertTrue(lines[-1].startswith("| **Total** | Office 2 |"))                          # standup inside: once
+        self.assertEqual(g["totals"][5], {"date": "2026-12-12", "Client project": 2.0})
 
-    def test_identical_hours_merge(self):
-        self.configure(grid_hours={"start": "07:00", "end": "10:00"})
-        events = self.write("events.json", [ev("Gym", "2026-12-07T07:00:00-06:00", "2026-12-07T09:00:00-06:00")])
+    def test_identical_rows_merge(self):
+        self.configure()
+        events = self.write("events.json", [
+            ev("Work", "2026-12-07T10:00:00-06:00", "2026-12-07T12:00:00-06:00"),
+            ev("Work", "2026-12-08T10:00:00-06:00", "2026-12-08T12:00:00-06:00"),
+            ev("Call", "2026-12-08T11:00:00-06:00", "2026-12-08T11:30:00-06:00"),
+        ])
         lines = self.run_cli("grid", events)["markdown"].splitlines()
-        self.assertEqual(lines[2], "| 07–09 | Gym |  |  |  |  |  |  |")
-        self.assertEqual(lines[3], "| 09–10 |  |  |  |  |  |  |  |")
+        self.assertEqual(lines[2], "| 10:00–11:00 | Work | Work | — | — | — | — | — |")
+        self.assertEqual(lines[3], "| 11:00–11:30 | Work | ⚠️ Work + Call | — | — | — | — | — |")
+        self.assertEqual(lines[4], "| 11:30–12:00 | Work | Work | — | — | — | — | — |")
 
 
 class SourcesTest(Base):

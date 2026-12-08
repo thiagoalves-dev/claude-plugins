@@ -17,12 +17,14 @@ merged into busy spans; events on `work_event_calendars` count toward the day's 
 the hours fill the free gaps from the earliest, skipping gaps shorter than `min_block_minutes`.
 `short_h` is what didn't fit. Event times may carry any offset; they're converted to `timezone`.
 
-**Draft table.** `grid` turns the events plus the proposed blocks into one Markdown table: a column
-per day, a row per hour from `grid_hours` (consecutive hours with identical cells merged), each
-cell the titles overlapping that hour in start order (`grid_hide` removes titles, `grid_rename`
-shortens them, new blocks in bold). The Total row sums, per day, the hours of each `grid_totals`
-title; events on `work_event_calendars` count toward `block_title`, and overlaps inside one title
-(a stand-up inside a work block) are counted once.
+**Draft table.** `grid` turns the events plus the proposed blocks into one Markdown table, one
+column per day. Titles are mapped first (`grid_groups` → one label, `grid_rename`), `grid_hide` drops
+titles, and touching or overlapping pieces with the same label on a day join into one item ("Go to
+gym" + "Gym"). Every start and end time becomes a cut; each slot between cuts is a row, rows with
+nothing on any day are dropped, and consecutive identical rows merge. A cell holds one item; two
+different things at once show as `⚠️ A + B`. The Total row sums, per day, the hours of each
+`grid_totals` title; events on `work_event_calendars` count toward `block_title`, and overlaps inside
+one title (a stand-up inside a work block) are counted once.
 
 **To-do list.** `todo` runs the `todo` plugin's `todo.py list --json`: a sibling checkout
 (`plugins/todo`), else the newest copy in the plugin cache (`$CLAUDE_CONFIG_DIR` or `~/.claude`),
