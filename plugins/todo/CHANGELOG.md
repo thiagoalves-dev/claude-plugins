@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 — 2026-12-09
+
+- **Quieter sessions.** `/todo:list` and `/todo:next` now take about two short tool calls before
+  showing anything, instead of five or six with long JSON:
+  - **`refresh`** does everything before picking an item in one call: script syncs, the candidates
+    of assisted integrations (saved to a file outside the project), default order, save and row
+    numbers. It prints a few short lines, including what's left for the agent to collect.
+  - **`next [N]`** prints row N (default 1) as a short text block.
+  - **`-q`** (global) prints one line instead of JSON for any change: `added #12 · row 3`, `done #12`.
+- The skills chain the steps of an action in one call, use `-q` everywhere, and never open the list
+  or state files (an opened file's diff is shown on every change).
+
 ## 0.8.1 — 2026-12-04
 
 - **Mirror items follow their source's title and tag line.** Sync now updates an open mirror item's

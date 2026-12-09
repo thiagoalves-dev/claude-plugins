@@ -24,7 +24,8 @@ tests/test_todo.py         unit tests (model round-trip, CLI, merge semantics wi
 A sync, end to end:
 
 ```
-/todo:list ─► todo.py sync ──► for each enabled script integration with credentials:
+/todo:list ─► todo.py refresh (= sync + assisted candidates to a file + order + save + row numbers)
+           ─► todo.py sync ──► for each enabled script integration with credentials:
                                  adapter.fetch(settings, credentials, state) → external items
                                  merge(list, name, kind, items)  (mirror vs capture rules)
            ─► agent/assisted integrations: agent collects (candidates / MCP) → todo.py ingest
@@ -41,6 +42,10 @@ A sync, end to end:
 - **No write-back to sources from the CLI.** Closing a card or changing an issue is an
   action the agent proposes and runs only on the person's go. One exception: the phone form is an
   inbox, so the agent clears the entries it imported, after the list is saved.
+- **Quiet by default in the session.** The person reads only the agent's last message, but every
+  tool call shows in the transcript. `refresh` and `next` print short text, `-q` turns any change
+  into one line, and the skills never open the list or state files (an opened file gets its diff
+  shown on every change).
 - **Standard library only**, Python 3.9+. `from __future__ import annotations` in every module.
 
 ### Merge semantics

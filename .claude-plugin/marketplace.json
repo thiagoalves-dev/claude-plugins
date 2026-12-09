@@ -8,7 +8,7 @@
     {
       "name": "todo",
       "source": "./plugins/todo",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "description": "One to-do list per project: /todo:list, /todo:next, /todo:new, /todo:connect, /todo:rules. Built-in integrations (Trello, Gmail, Linear, Slack, phone form) plus your own custom ones, enabled per project."
     },
     {

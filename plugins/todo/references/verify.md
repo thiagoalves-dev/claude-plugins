@@ -33,8 +33,8 @@ Use whichever tool the session has for that source; if none can reach it, skip t
 
 | Finding | Action |
 |---|---|
-| Clearly done (the source says so) | `TODO set <id> --detail "Done <date>: <evidence, one line>"`, then `TODO done <id>`. Report it. Never touch the source itself (closing a card or issue still needs the person's go, from `/todo:next`) |
-| Moved forward but not done | `TODO set <id> --detail "<date>: <what changed>"`. Report it |
+| Clearly done (the source says so) | `TODO -q set <id> --detail "Done <date>: <evidence, one line>"`, then `TODO -q done <id>`. Report it. Never touch the source itself (closing a card or issue still needs the person's go, from `/todo:next`) |
+| Moved forward but not done | `TODO -q set <id> --detail "<date>: <what changed>"`. Report it |
 | Waiting, and what it waited on arrived | `TODO unwait <id>` with a detail saying what arrived. Report it |
 | Waiting, nothing yet, chase date not reached | Say nothing: it stays at the bottom |
 | Back from waiting (`order` resurfaced it on its chase date), nothing yet | Leave it Open as the chase; `/todo:next` decides whether to chase or wait again (+5 days). Report it: "#7 is due for a chase" |

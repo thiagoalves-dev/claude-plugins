@@ -12,18 +12,23 @@ and write goes through `TODO`; never edit the list file by hand.
 If `TODO list` fails with "no .todo.json", say this project has no to-do list yet and suggest
 `/todo:connect`. Stop.
 
-1. **Sync script integrations:** `TODO sync`. It adds, updates and closes items for the enabled
-   mirror sources and adds new asks from capture sources. Note what it reports (`added`, `closed`,
-   `drift`, `skipped`).
-2. **Sync agent and assisted integrations** (`TODO integrations --json`: enabled rows with
-   `mode: agent` or `mode: assisted`):
-   follow [agent-sync.md](../../references/agent-sync.md) for each one, then `TODO ingest <name> <file>`.
+1. **Refresh:** `TODO refresh`. One call: it syncs the script integrations (adds, updates and
+   closes items), fetches the candidates of assisted ones into a file, orders and saves, and prints a
+   few short lines: what changed, any `drift`, and what's left for you to collect.
+2. **Collect what refresh lists** — only those lines, nothing else:
+   - `<name>: N to judge → <file>` (assisted, e.g. Gmail with a credential file): judge the
+     candidates in that file ([agent-sync.md](../../references/agent-sync.md) → that integration),
+     `TODO -q ingest <name> <file>` the ones that count, then `TODO -q state <name> last_checked
+     <newest>`. `0 to judge` → just the `state` call when a newest is shown.
+   - `phone-form: read <url>` / `<name>: collect` (agent mode): follow agent-sync.md for it.
+   Nothing listed → skip this step.
 3. **Verify:** check every item that has a source, a link or a waiting reason, and close the ones
    that are clearly done — follow [verify.md](../../references/verify.md). Read-only outside the
    list; never change a source here.
-4. **Order:** `TODO order` applies the default order. Then read the rules (`TODO rules`); if there
-   are any, apply them on top of the default order and save with `TODO reorder <id> <id> …` (the
-   ids whose position the rules change, in the order they should come first). No rules → skip.
+4. **Order:** refresh already applied the default order. Read the rules (`TODO rules`); if there
+   are any, apply them on top of it and save with `TODO -q reorder <id> <id> …` (the ids whose
+   position the rules change, in the order they should come first). No rules → skip. Anything
+   ingested in step 2 → `TODO -q order` first.
 5. **Save:** if the list file, `.todo.json` or `.todo-state.json` changed, follow the project's own
    git rules for them (some projects commit and push their own files automatically; others leave
    changes for the person). If phone-form entries were ingested, clear them from the form now
@@ -35,3 +40,17 @@ If `TODO list` fails with "no .todo.json", say this project has no to-do list ye
 7. **Close** with one line: what the sync changed, if anything (e.g. "2 added from Trello, 1
    closed"), what the verify step found (verify.md, Report), any `drift` as "#7 is done here but still open in Trello", then `➡️ Next: #<first
    row> — <item>`. Nothing else, unless the project's reply rules ask for a different closing.
+
+## Keep it quiet
+
+The person reads only your final message, not the tool calls. Keep the calls few and their output
+short:
+
+- Use `TODO refresh` / `TODO next` (short text) and `TODO -q <command>` for every change (`add`,
+  `set`, `done`, `wait`, `snooze`, `state`…: one line back instead of JSON).
+- Chain the steps of one action in a single Bash call (`TODO -q set … && TODO -q done … && <save>`),
+  and send git output to `/dev/null` unless it fails.
+- Never `Read` or `cat` the list file, `.todo.json` or `.todo-state.json`: the CLI reads them for
+  you, and an opened file gets its whole diff shown each time it changes.
+- Larger output (candidates, a full item) goes to a file in the session's scratchpad; read only the
+  part you need.
