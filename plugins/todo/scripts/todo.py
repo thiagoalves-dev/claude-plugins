@@ -25,16 +25,23 @@
   ingest NAME FILE                 merge items an agent collected (agent/assisted integrations);
                                    phone-form takes the folder of saved entries
   state NAME [KEY VALUE]           read / write sync state (e.g. last_checked)
+  refresh [--json]                 everything before picking an item, in one call: script syncs,
+                                   assisted candidates saved to a file, order, save, row numbers;
+                                   prints a few short lines (what's left for the agent to collect)
+  next [N]                         row N (default 1) of the list as it is now, as a short text block
 
-Global: -C DIR runs as if started in DIR. Dates are YYYY-MM-DD. Priorities: high, medium, low. Output is JSON unless noted.
+Global: -C DIR runs as if started in DIR; -q prints one short line instead of JSON. Dates are YYYY-MM-DD.
+Priorities: high, medium, low. Output is JSON unless noted.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,8 +52,33 @@ from todolib.ordering import CHASE_DAYS, chase_date, default_order, reorder  # n
 from todolib.project import NoProject, Project, today  # noqa: E402
 
 
+QUIET = False
+_VERBS = ("added", "updated", "done", "reopened", "dropped", "waiting", "snoozed", "open",
+          "connected", "disconnected", "removed")
+
+
+def brief(obj) -> str:
+    """One short line for -q: the verb and the item, or compact JSON cut short."""
+    if isinstance(obj, dict):
+        for k in _VERBS:
+            if k in obj:
+                v = obj[k]
+                if isinstance(v, dict):
+                    v = v.get("id", "")
+                line = f"{k} #{v}" if k not in ("connected", "disconnected", "removed") else f"{k} {v}"
+                for extra in ("chase", "due", "row"):
+                    if obj.get(extra):
+                        line += f" · {extra} {obj[extra]}"
+                return line
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
 def out(obj) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False))
+    if QUIET:
+        print(brief(obj))
+    else:
+        print(json.dumps(obj, indent=2, ensure_ascii=False))
 
 
 def fail(msg: str, code: int = 1):
@@ -440,13 +472,13 @@ def _runnable(proj, name=None):
         yield n, spec, cfg
 
 
-def cmd_sync(a, proj, todo):
+def _sync_scripts(proj, todo, state, name=None, report_agent=True):
     results, skipped = [], []
-    state = proj.state()
-    for n, spec, cfg in _runnable(proj, a.name):
+    for n, spec, cfg in _runnable(proj, name):
         mode = integ.mode_for(spec, cfg)
         if mode != "script":
-            skipped.append({"integration": n, "why": f"{mode} mode: the skill collects and runs ingest"})
+            if report_agent:
+                skipped.append({"integration": n, "why": f"{mode} mode: the skill collects and runs ingest"})
             continue
         if not spec.implemented:
             skipped.append({"integration": n, "why": "not built yet"})
@@ -464,6 +496,12 @@ def cmd_sync(a, proj, todo):
             continue
         results.append(integ.merge(todo, n, spec.kind, external, today().isoformat(),
                                    {"report_done_drift": spec.done_drift_default, **cfg}))
+    return results, skipped
+
+
+def cmd_sync(a, proj, todo):
+    state = proj.state()
+    results, skipped = _sync_scripts(proj, todo, state, a.name)
     back = default_order(todo, today())
     proj.save_list(todo)
     proj.save_state(state)
@@ -483,11 +521,15 @@ def cmd_candidates(a, proj, todo):
     creds = integ.credentials(spec, proj.root, cfg)
     if creds is None:
         fail(f"{a.name}: credentials missing")
-    items = integ.adapter(a.name).fetch(cfg, creds, dict(proj.state().get(a.name, {})))
-    known = [i for i in items if todo.find_source(f"{a.name}:{i['id']}")]
-    out({"integration": a.name, "candidates": [i for i in items if i not in known],
-         "already_on_list": [i["id"] for i in known],
-         "newest": max((i.get("ts", 0) for i in items), default=None)})
+    out(_candidates(proj, todo, a.name, cfg, creds))
+
+
+def _candidates(proj, todo, name, cfg, creds):
+    items = integ.adapter(name).fetch(cfg, creds, dict(proj.state().get(name, {})))
+    known = [i for i in items if todo.find_source(f"{name}:{i['id']}")]
+    return {"integration": name, "candidates": [i for i in items if i not in known],
+            "already_on_list": [i["id"] for i in known],
+            "newest": max((i.get("ts", 0) for i in items), default=None)}
 
 
 def cmd_ingest(a, proj, todo):
@@ -519,6 +561,123 @@ def cmd_ingest(a, proj, todo):
     out(res)
 
 
+def _work_dir(proj) -> Path:
+    """Where refresh leaves files for the agent: outside the project, so nothing shows up in git."""
+    key = hashlib.sha1(str(proj.root).encode()).hexdigest()[:10]
+    d = Path(tempfile.gettempdir()) / f"todo-{key}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def cmd_refresh(a, proj, todo):
+    state = proj.state()
+    results, skipped = _sync_scripts(proj, todo, state, report_agent=False)
+    collect = []  # what's left for the agent, one entry per integration
+    for n, spec, cfg in _runnable(proj):
+        mode = integ.mode_for(spec, cfg)
+        if mode == "assisted":
+            creds = integ.credentials(spec, proj.root, cfg)
+            if creds is None:
+                skipped.append({"integration": n, "why": "credentials missing"})
+                continue
+            try:
+                found = _candidates(proj, todo, n, cfg, creds)
+            except Exception as e:
+                skipped.append({"integration": n, "why": f"fetch failed: {e}"})
+                continue
+            entry = {"integration": n, "mode": mode, "count": len(found["candidates"]), "newest": found["newest"]}
+            if found["candidates"]:
+                path = _work_dir(proj) / f"{n}-candidates.json"
+                path.write_text(json.dumps(found, indent=2, ensure_ascii=False))
+                entry["file"] = str(path)
+            collect.append(entry)
+        elif mode == "agent":
+            entry = {"integration": n, "mode": mode}
+            if n == "phone-form":
+                form = integ.adapter(n)
+                f = form.session_form(cfg, form.session_account())
+                if not f:
+                    continue  # this account has no form here: nothing to read
+                entry["url"] = f["url"]
+            collect.append(entry)
+    back = default_order(todo, today())
+    proj.save_list(todo)
+    _, view = table(todo, proj.config)
+    state["view"] = view
+    proj.save_state(state)
+    first = todo.find(view["1"]) if "1" in view else None
+    res = {"synced": results, "skipped": skipped, "collect": collect, "resurfaced": back,
+           "row1": ({"id": first.id, "title": first.title, "status": first.status} if first else None)}
+    if a.json:
+        out(res)
+        return
+    print("\n".join(_refresh_lines(res)))
+
+
+def _refresh_lines(res):
+    parts = []
+    for r in res["synced"]:
+        bits = [f"{len(r.get(k) or [])} {k}" for k in ("added", "updated", "closed") if r.get(k)]
+        parts.append(f"{r['integration']}: " + (", ".join(bits) if bits else "no change"))
+    head = "refreshed · " + (" · ".join(parts) if parts else "no script integrations")
+    if res["resurfaced"]:
+        head += f" · back from waiting: {', '.join('#' + i for i in res['resurfaced'])}"
+    lines = [head]
+    for r in res["synced"]:
+        for d in r.get("drift") or []:
+            lines.append(f"drift: #{d['id']} ({r['integration']}): {d['why']}")
+    for s in res["skipped"]:
+        lines.append(f"skipped {s['integration']}: {s['why']}")
+    for c in res["collect"]:
+        if c["mode"] == "assisted":
+            lines.append(f"{c['integration']}: {c['count']} to judge" + (f" → {c['file']}" if c.get("file") else "")
+                         + (f" · newest {c['newest']}" if c.get("newest") else ""))
+        elif c.get("url"):
+            lines.append(f"{c['integration']}: read {c['url']}")
+        else:
+            lines.append(f"{c['integration']}: collect (references/agent-sync.md)")
+    r1 = res["row1"]
+    if r1 is None:
+        lines.append("row 1: the list is empty")
+    elif r1["status"] == "waiting":
+        lines.append("row 1: nothing open (every item is waiting)")
+    else:
+        lines.append(f"row 1: {r1['title']} (id {r1['id']})")
+    return lines
+
+
+def cmd_next(a, proj, todo):
+    """Row N of the list as it is now, short. Records the row numbers like `list` does."""
+    _, view = table(todo, proj.config)
+    state = proj.state()
+    state["view"] = view
+    proj.save_state(state)
+    label = (a.n or "1").lstrip("#")
+    item_id = view.get(label)
+    if item_id is None:
+        print("the list is empty" if not view else f"no row {label}")
+        return
+    it = todo.find(item_id)
+    if it.status == "waiting" and label == "1":
+        print("nothing open: every item is waiting")
+        return
+    t = today()
+    head = [f"#{label}", PRIORITY_EMOJI.get(it.priority, "") or "no priority",
+            f"due {fmt_due(it.due, t)}" if it.due else "no due date", f"id {it.id}"]
+    if it.status != "open":
+        head.append(it.status + (f" — {it.waiting}" if it.waiting else ""))
+    lines = [" · ".join(head), it.title]
+    if it.source:
+        lines.append(f"source: {it.source}")
+    parent = todo.parent_of(it.id)
+    if parent:
+        lines.append(f"sub-item of #{parent.id} {parent.title}")
+    lines += [f"- {d}" for d in it.details]
+    open_kids = [c for c in it.children if not c.done]
+    lines += [f"  ↳ {c.title} (id {c.id})" for c in open_kids]
+    print("\n".join(lines))
+
+
 def cmd_state(a, proj, todo):
     state = proj.state()
     st = state.setdefault(a.name, {})
@@ -534,6 +693,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="todo", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-C", dest="chdir", help="run as if started in this directory (the project)")
+    p.add_argument("-q", dest="quiet", action="store_true", help="print one short line instead of JSON")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("init"); s.add_argument("--file", default="todo.md")
@@ -563,8 +723,12 @@ def main(argv=None):
     sub.add_parser("candidates").add_argument("name")
     s = sub.add_parser("ingest"); s.add_argument("name"); s.add_argument("file")
     s = sub.add_parser("state"); s.add_argument("name"); s.add_argument("key", nargs="?"); s.add_argument("value", nargs="?")
+    s = sub.add_parser("refresh"); s.add_argument("--json", action="store_true")
+    sub.add_parser("next").add_argument("n", nargs="?")
 
     a = p.parse_args(argv)
+    global QUIET
+    QUIET = a.quiet
     if a.chdir:
         os.chdir(a.chdir)
     if a.cmd == "init":

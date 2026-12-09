@@ -17,11 +17,13 @@ working directory unless the person named another project). No `.todo.json` → 
    - **Priority:** 🔴 High · 🟡 Medium · 🟢 Low · None.
    - **Due date:** offer dates that fit the item (e.g. Today, This Friday, Next week) plus None;
      the person can type any date. Convert to `YYYY-MM-DD` relative to today.
-3. **Duplicates:** check `TODO list --json`; if an open item already covers it, say which one
+3. **Duplicates:** check `TODO list --json > <scratchpad>/list.json` and search that file (don't
+   print the whole list); if an open item already covers it, say which one
    (`#<row> — title`, from the last table) and ask whether to add anyway or update that one (`TODO set`).
-4. **Add:** `TODO add --title "…" [--priority high|medium|low] [--due YYYY-MM-DD] [--detail "…"]…`.
+4. **Add:** `TODO -q add --title "…" [--priority high|medium|low] [--due YYYY-MM-DD] [--detail "…"]…`.
    Sub-item of an existing item → `--parent <id>`. Already blocked on someone → `--waiting "<who / trigger>"`.
    "Put it at the top" → `--pin`.
-5. **Save:** follow the project's git rules for the list file.
+5. **Save:** follow the project's git rules for the list file, in the same Bash call as the add
+   (git output to `/dev/null` unless it fails). Never `Read` the list file or `.todo-state.json`.
 6. **Confirm** in one line: `Added #<row> — <title> (<priority>, due <MM-DD>)`,
-   with `row` from the add output (where it shows in the table now).
+   with `row` from the add output (`added #<id> · row <n>`: where it shows in the table now).

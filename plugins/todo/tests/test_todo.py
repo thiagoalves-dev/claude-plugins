@@ -251,6 +251,46 @@ class CliTest(unittest.TestCase):
         run("list")
         self.assertEqual(run("row", "1")[1]["title"], "Now")
 
+    def test_quiet_prints_one_line(self):
+        code, data, _ = run("-q", "add", "--title", "Pay the bill", "--due", "2026-12-01")
+        self.assertEqual((code, data), (0, "added #1 · row 1\n"))
+        self.assertEqual(run("-q", "set", "1", "--priority", "high")[1], "updated #1\n")
+        self.assertEqual(run("-q", "wait", "1", "--reason", "Sam", "--until", "2026-12-02")[1],
+                         "waiting #1 · chase 2026-12-02\n")
+        self.assertEqual(run("-q", "done", "1")[1], "done #1\n")
+        self.assertIsInstance(run("done", "1")[1], dict)  # without -q: JSON as before
+
+    def test_refresh_and_next(self):
+        lines = run("refresh")[1].splitlines()
+        self.assertEqual(lines, ["refreshed · no script integrations", "row 1: the list is empty"])
+        self.assertEqual(run("next")[1], "the list is empty\n")
+        later = run("add", "--title", "Later", "--due", "2026-12-20")[1]["added"]
+        run("add", "--title", "Sooner", "--priority", "high", "--due", "2026-11-20", "--detail", "Call first",
+            "--source", "trello:x1")
+        run("add", "--title", "Kid", "--parent", later)
+        self.assertEqual(run("refresh")[1].splitlines()[-1], "row 1: Sooner (id 2)")
+        self.assertEqual(run("row", "1")[1]["title"], "Sooner")  # refresh records the row numbers
+        self.assertEqual(run("next")[1].splitlines(),
+                         ["#1 · 🔴 · due ⚠️ 11-20 · id 2", "Sooner", "source: trello:x1", "- Call first"])
+        self.assertIn("  ↳ Kid (id 1.1)", run("next", "2")[1])
+        self.assertEqual(run("next", "9")[1], "no row 9\n")
+        res = run("refresh", "--json")[1]
+        self.assertEqual((res["row1"]["id"], res["collect"]), ("2", []))
+        for i in ("1", "2"):
+            run("wait", i, "--reason", "Alex", "--until", "2026-12-25")
+        self.assertEqual(run("next")[1], "nothing open: every item is waiting\n")
+        self.assertIn("row 1: nothing open", run("refresh")[1])
+
+    def test_refresh_lists_what_the_agent_still_collects(self):
+        self.on_account("me@example.com")
+        run("connect", "phone-form", "--set", "url=https://claude.ai/artifact/me")
+        run("connect", "gmail")  # through the connector: agent mode
+        out_ = run("refresh")[1]
+        self.assertIn("phone-form: read https://claude.ai/artifact/me", out_)
+        self.assertIn("gmail: collect (references/agent-sync.md)", out_)
+        self.on_account("other@example.com")  # no form on this account: nothing to read
+        self.assertNotIn("phone-form", run("refresh")[1])
+
     def test_rules(self):
         run("rules", "add", "Shipping", "items", "first")
         run("rules", "add", "Bills before errands")
@@ -571,3 +611,35 @@ class FakeAdapterTest(CliTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefreshAssistedTest(CliTest):
+    """refresh fetches an assisted integration's candidates and leaves them in a file."""
+
+    def setUp(self):
+        super().setUp()
+        mod = types.ModuleType("todolib.integrations.mail")
+        mod.test = lambda cfg, creds: {"ok": True}
+        mod.fetch = lambda cfg, creds, st: [
+            {"id": "t1", "title": "Send the form", "due": None, "done": False, "details": [], "url": None, "ts": 5},
+            {"id": "t2", "title": "Already here", "due": None, "done": False, "details": [], "url": None, "ts": 9}]
+        sys.modules["todolib.integrations.mail"] = mod
+        integ.REGISTRY["mail"] = integ.Spec("mail", "capture", "assisted", "test", ["MAIL_KEY"], implemented=True)
+        Path("mail.env").write_text("MAIL_KEY=secret\n")
+
+    def tearDown(self):
+        integ.REGISTRY.pop("mail", None)
+        sys.modules.pop("todolib.integrations.mail", None)
+        super().tearDown()
+
+    def test_candidates_file(self):
+        run("connect", "mail", "--credentials", "mail.env")
+        run("add", "--title", "Already here", "--source", "mail:t2")
+        res = run("refresh", "--json")[1]
+        c = res["collect"][0]
+        self.assertEqual((c["integration"], c["count"], c["newest"]), ("mail", 1, 9))
+        saved = json.loads(Path(c["file"]).read_text())
+        self.assertEqual([i["id"] for i in saved["candidates"]], ["t1"])
+        self.assertNotIn(str(Path.cwd()), c["file"])  # outside the project
+        self.assertIn("mail: 1 to judge → ", run("refresh")[1])
+

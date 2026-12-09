@@ -158,7 +158,8 @@ credential files gitignored.
 ## CLI
 
 Everything goes through `scripts/todo.py` (Python 3.9+, standard library only). Output is JSON
-unless noted. `-C DIR` runs it for the project in `DIR`.
+unless noted. `-C DIR` runs it for the project in `DIR`; `-q` prints one short line instead of JSON
+(`added #12 · row 3`, `done #12`), which is what the skills use for every change.
 
 | Command | What it does |
 |---|---|
@@ -181,6 +182,8 @@ unless noted. `-C DIR` runs it for the project in `DIR`.
 | `candidates NAME` | Fetch candidates for an assisted integration, without merging |
 | `ingest NAME FILE` | Merge a JSON list of items an agent collected (`phone-form`: the folder of saved entries) |
 | `state NAME [KEY VALUE]` | Read / write sync state |
+| `refresh [--json]` | Everything before picking an item, in one call: script syncs, assisted candidates saved to a file outside the project, default order, save, row numbers. Prints a few short lines: what changed, drift, and what's left for the agent to collect (`gmail: 3 to judge → <file>`, `phone-form: read <url>`) |
+| `next [N]` | Row N (default 1) of the list as it is now, as a short text block; records the row numbers |
 
 Exit codes: `0` ok, `1` bad input or failed action, `2` no `.todo.json` found, `3` list file format
 error. Errors go to stderr as `{"error": "…"}`.

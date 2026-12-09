@@ -7,8 +7,9 @@
 - Gmail with no credential file shows `mode: agent` in `TODO integrations --json`: read it through
   the session's Gmail connector (the gmail section below, "through the connector").
 
-For each one enabled in `.todo.json`, collect items as below, write the ones that count to a temp
-JSON file (the session's scratchpad), and run `TODO ingest <name> <file>`. The merge rules (mirror vs capture) are applied
+`TODO refresh` says which ones have something to collect (and, for assisted ones, where it saved
+the candidates). For each, collect items as below, write the ones that count to a temp JSON file
+(the session's scratchpad), and run `TODO -q ingest <name> <file>`. The merge rules (mirror vs capture) are applied
 by the script, exactly as for script integrations.
 
 Item shape: `{"id": "<stable external id>", "title": "...", "due": "YYYY-MM-DD"|null, "done": false,
@@ -19,7 +20,7 @@ bots"), leave out every item that matches one of those descriptions.
 
 Before ingesting a capture item, check the open list (`TODO list --json`): if an item already
 covers the same ask (same issue, PR or topic), leave it out — and if the new message changes the
-ask, add the new detail to that item with `TODO set <id> --detail "…"` instead.
+ask, add the new detail to that item with `TODO -q set <id> --detail "…"` instead.
 
 ## slack (capture)
 
@@ -39,7 +40,7 @@ Settings: `user_id` (the person's Slack user id).
 5. Item: `id` = the message ts; `title` = the ask, short (issue ids with their titles);
    `details` = `["[Slack · <first name> · MM-DD] (<DM or #channel> HH:MMZ). <one line of context>"]`;
    `due` only when the message names a date ("today" → today).
-6. After ingesting: `TODO state slack last_checked <newest ts processed>`.
+6. After ingesting: `TODO -q state slack last_checked <newest ts processed>`.
 7. Never close, edit or drop an item because of a Slack message — even when someone says it's
    resolved. Items close only when the person says so.
 
@@ -50,8 +51,9 @@ Collect with **one** of them, then continue at step 2.
 
 **Assisted** (a credential file is configured):
 
-1. `TODO candidates gmail` → `candidates` (emails since `last_checked`, threads already on the list
-   left out) and `newest` (unix seconds).
+1. The candidates file `TODO refresh` named (`gmail: N to judge → <file>`; same JSON as `TODO
+   candidates gmail`) → `candidates` (emails since `last_checked`, threads already on the list left
+   out) and `newest` (unix seconds). `0 to judge` → skip to step 4.
 
 **Agent** (no credential file; the session's Gmail connector), in place of step 1:
 
@@ -79,7 +81,7 @@ Then, for both:
    the thread's `viewUrl`, detail line `[Gmail · <sender name> · MM-DD]`); rewrite `title` as the action ("Send the insurance
    declarations page to IMCovered"), keep the `[Gmail · sender · MM-DD]` detail line, and set
    `due` when the email names a date.
-4. After ingesting (even when nothing counted): `TODO state gmail last_checked <newest>`.
+4. After ingesting (even when nothing counted): `TODO -q state gmail last_checked <newest>`.
 5. Never close or edit an item because of a later email; say what changed and let the person decide.
 6. Read only: never send, reply, label, archive, trash or mark anything read.
 
@@ -95,7 +97,7 @@ added by the person as a to-do, so every entry counts: no judging, no rewriting.
    `query: {limit: 1000}`, `out_dir:` a **new, empty** folder in the session's scratchpad. Follow
    `next_cursor` until there is none. Keep each entry's id and **version** from the result. An error
    isn't an empty form: report it.
-3. No entries → done. Otherwise `TODO ingest phone-form <that folder>`. It stops without adding
+3. No entries → done. Otherwise `TODO -q ingest phone-form <that folder>`. It stops without adding
    anything if an entry can't be read: say which one, and delete nothing. An entry that repeats an
    open item is still added; mention it ("#74 looks like #12").
 4. **Save first:** follow the project's git rules for the list file (where the project commits and
