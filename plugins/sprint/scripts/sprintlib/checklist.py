@@ -4,11 +4,13 @@
     - [x] 1.1 Read the ticket, its attachments and linked artifacts
       - [ ] 1.1.1 ⚠️ The design file isn't attached: where is it?
     ### 2. Planning
-    - [ ] 2.1000 Plan approved by the person before building starts
-    ### 3. Building
+    - [x] 2.1000 Plan split into phases and approved by the person
+    ### 3. Phases
     - [ ] 3.1 Phase 1: data model and migrations
-      - [x] 3.1.1 Built
-      - [ ] 3.1.2 Unneeded comments removed
+      - [x] 3.1.1 Building
+        - [x] 3.1.1.1 Built
+      - [ ] 3.1.2 Testing
+        - [ ] 3.1.2.1 Automated tests pass
       ...
     ...
 
@@ -24,7 +26,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-SECTIONS = {1: "Understanding", 2: "Planning", 3: "Building", 4: "Testing", 5: "Closing"}
+SECTIONS = {1: "Understanding", 2: "Planning", 3: "Phases", 4: "Testing", 5: "Closing"}
 PINNED = 1000  # first number of the defaults that stay last in their section
 
 OPEN, DONE, NA = " ", "x", "-"
@@ -90,25 +92,28 @@ def defaults(noun: str, tool: str) -> List[Entry]:
         ("1.2", f"Write down the requirements, in this file and in {tool}"),
         ("1.3", "Read the PR policy, company policies and code standards"),
         ("2.1000", "Plan split into phases (one thing each, within the PR size limits) and approved by the person"),
-        ("4.1000", "Full test suite passes on the top of the stack (the repo's own command)"),
+        ("4.1000", "Final code review of the whole change"),
+        ("4.1001", "Final security review of the whole change"),
+        ("4.1002", "Final unneeded-comment cleanup"),
+        ("4.1003", "Full build and full test suite pass on the top of the stack"),
+        ("4.1004", "Browser / manual tests, run only on the person's go"),
         ("5.1000", "Requirements reviewed: what was built meets every one"),
-        ("5.1001", "Every phase's PR open and stacked in order, review comments resolved"),
-        ("5.1002", f"{tool} status moved"),
+        ("5.1001", f"{tool} status moved"),
     ]
     return [Entry(parse_id(i), OPEN, t) for i, t in rows]
 
 
 PHASE = "Phase "
-PHASE_STEPS = [
-    "Built",
-    "Unneeded comments removed",
-    "Code review run; every finding fixed",
-    "Security review run; every finding fixed",
-    "Automated tests pass",
-    "Size checked against the limits; stacked PR opened",
-    "PR review comments resolved",
+PHASE_STEPS = [  # (group, its steps): 3.N.1 Building, 3.N.2 Testing, 3.N.3 Closing
+    ("Building", ["Built"]),
+    ("Testing", ["Automated tests pass",
+                 "Code review run; every finding fixed",
+                 "Security review run; every finding fixed"]),
+    ("Closing", ["Unneeded comments removed, tests run again",
+                 "Size checked against the limits; stacked PR opened",
+                 "PR review comments resolved"]),
 ]
-REVIEW_STEP = len(PHASE_STEPS)  # review comments are added with --from <phase>.<this>
+TESTING_PHASE = "Testing"  # the phase that takes the global Testing findings
 
 
 class Checklist:
@@ -162,11 +167,15 @@ class Checklist:
     def phases(self) -> List[Entry]:
         return [e for e in self.entries if len(e.id) == 2 and e.id[0] == 3 and e.text.startswith(PHASE)]
 
+    def leaves(self, entry: Entry) -> List[Entry]:
+        kids = self.children(entry)
+        return [k for k in kids if not self.children(k)]
+
     def phase_line(self) -> str:
-        """'Phase 1 ✅ · Phase 2 3/7 · Phase 3 0/7' — '' without phases."""
+        """'Phase 1 ✅ · Phase 2 3/7 · Phase 3 0/7' (steps, not groups) — '' without phases."""
         parts = []
         for ph in self.phases():
-            kids = self.children(ph)
+            kids = self.leaves(ph)
             done = sum(1 for k in kids if k.closed)
             n = ph.text[len(PHASE):].split(":", 1)[0].strip()
             parts.append(f"Phase {n} ✅" if ph.closed else f"Phase {n} {done}/{len(kids)}")
@@ -228,13 +237,36 @@ class Checklist:
         return entry
 
     def add_phase(self, title: str) -> List[Entry]:
-        """Phase N in Building, with its fixed steps as sub-entries."""
+        """Phase N in Phases: Building, Testing and Closing groups with their fixed steps."""
         title = " ".join(title.split())
         if not title:
             raise ChecklistError("a phase needs a title")
         n = len(self.phases()) + 1
         head = self.add("3", f"{PHASE}{n}: {title}")
-        return [head] + [self.add(head.key, step) for step in PHASE_STEPS]
+        made = [head]
+        for group, steps in PHASE_STEPS:
+            g = self.add(head.key, group)
+            made += [g] + [self.add(g.key, step) for step in steps]
+        return made
+
+    def testing_phase(self) -> Optional[Entry]:
+        """The open phase titled Testing, if any."""
+        for ph in reversed(self.phases()):
+            if not ph.closed and ph.text.split(":", 1)[-1].strip() == TESTING_PHASE:
+                return ph
+        return None
+
+    def add_testing_finding(self, text: str, source: str) -> Tuple[Entry, bool]:
+        """A finding from the global Testing (section 4): a fix in the Building of the open Testing
+        phase, created when there is none. Returns (entry, phase created)."""
+        if parse_id(source)[0] != 4:
+            raise ChecklistError("testing findings come from a section 4 entry (e.g. 4.1001)")
+        ph = self.testing_phase()
+        created = ph is None
+        if created:
+            ph = self.add_phase(TESTING_PHASE)[0]
+        building = fmt_id(ph.id + (1,))
+        return self.add(building, text, source=source), created
 
     def close(self, key: str, na: bool = False) -> Entry:
         e = self.get(key)

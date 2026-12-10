@@ -2,19 +2,22 @@
 
 ## 0.4.0 — 2026-12-10
 
-- **Phases and stacked PRs.** The plan (2.1000) splits the work into phases: one thing each,
-  reviewable and mergeable on its own, within the PR size limits. `sprint.py check phase <ID>
-  "<title>"` adds `3.N Phase N` to Building with fixed steps: built, unneeded comments removed, code
-  review, **security review (mandatory)**, automated tests, size check + stacked PR (on the previous
-  phase's branch, with `gh`), PR review comments resolved. A small item is one phase.
+- **Phases and stacked PRs.** Section 3 is now **Phases**. The plan (2.1000) splits the work into
+  phases: one thing each, reviewable and mergeable on its own, within the PR size limits.
+  `sprint.py check phase <ID> "<title>"` adds `3.N Phase N` with three groups: Building (built),
+  Testing (automated tests, code review, **security review, mandatory**) and Closing (comment
+  cleanup and tests again, size check + stacked PR on the previous phase's branch via `gh`, PR
+  review comments resolved). A small item is one phase. Findings inside a phase are fixes in its
+  Building, tied to the step that found them.
+- **Global Testing** (section 4): final code review, final security review, final comment cleanup,
+  full build and test suite on the top of the stack, browser / manual tests only on the person's
+  go. Its findings go into a phase called Testing (`sprint.py check finding <ID> "<fix>" --from 4.N`), created
+  when needed. Closing is requirements review and tool status.
 - **PR settings** in `.sprint.json` (`pull_requests`: `stack`, `max_lines` 400, `max_files` 15),
   shown and changed with `sprint.py pr-config`, asked at `/sprint:connect`.
 - **`sprint.py size --base <ref>`**: lines and files changed against the limits.
-- Defaults reshaped around phases: 4.1000 full test suite on the top of the stack; Closing is
-  requirements review, every PR open and stacked with comments resolved, tool status. Comment
-  cleanup and reviews moved into each phase.
 - `/sprint:checklist`, STATUS.md and the hook show one line per phase; the hook also states the PR
-  rules. `gh` (signed in) is now required.
+  and findings rules. `gh` (signed in) is now required.
 
 ## 0.3.0 — 2026-12-10
 

@@ -14,9 +14,9 @@ Five sections, numeric ids, never renumbered:
 |---|---|
 | 1. Understanding | 1.1 read the item, its attachments and linked artifacts · 1.2 write down the requirements, in the file and the tool · 1.3 read the PR policy, company policies and code standards |
 | 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person |
-| 3. Building | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
-| 4. Testing | 4.1000 full test suite passes on the top of the stack |
-| 5. Closing | 5.1000 requirements reviewed · 5.1001 every phase's PR open and stacked in order, review comments resolved · 5.1002 tool status moved |
+| 3. Phases | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
+| 4. Testing (global) | 4.1000 final code review · 4.1001 final security review · 4.1002 final comment cleanup · 4.1003 full build and full test suite on the top of the stack · 4.1004 browser / manual tests, only on the person's go |
+| 5. Closing | 5.1000 requirements reviewed · 5.1001 tool status moved |
 
 - New entries in a section get the next number below 1000 (`3.1`, `3.2`…), so the 1000+ defaults
   stay last. Sub-entries only when needed: `SPRINT check add <ID> 1.3 "<text>"` → `1.3.1`.
@@ -44,9 +44,9 @@ SPRINT check reopen <ID> <entry>
 SPRINT check edit <ID> <entry> "<text>"
 ```
 
-- `--from <entry>` ties a new entry to the one that raised it: a code or security review finding in
-  phase 2 goes under the phase with `--from 3.2.3` (or `3.2.4`), a PR review comment with
-  `--from 3.2.7`, a problem found in the requirements review with `--from 5.1000`. The source entry
+- `--from <entry>` ties a new entry to the one that raised it: a security finding in phase 2 is
+  `SPRINT check add <ID> 3.2.1 "<fix>" --from 3.2.2.3`, a problem found in the requirements review
+  `--from 5.1000` (into the phase it belongs to, or `check finding` when it's a test result). The source entry
   can't be ticked while any of those is open, so a review step closes only when everything it found
   is fixed (and 5.1000 is reviewed once more after the fixes).
 - An entry is ticked only when it's verified, never because the work was "probably" done.
@@ -55,31 +55,38 @@ SPRINT check edit <ID> <entry> "<text>"
 
 ## Phases: one stacked PR each
 
-Phases exist only in Building; every other section is once per item. The plan (2.1000) splits the
-work into phases: each does one thing, can be reviewed and merged on its own, and stays within the
-size limits (`SPRINT pr-config`: about 400 lines changed and 15 files by default). A small item is
-one phase. `SPRINT check phase <ID> "<title>"` adds `3.N Phase N: <title>` with fixed steps:
+Phases live in section 3; Understanding, Planning, the global Testing and Closing are once per
+item. The plan (2.1000) splits the work into phases: each does one thing, can be reviewed and merged
+on its own, and stays within the size limits (`SPRINT pr-config`: about 400 lines changed and 15
+files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"` adds
+`3.N Phase N: <title>` with three groups and their fixed steps:
 
-| Step | Entry |
+| Group | Steps |
 |---|---|
-| 3.N.1 | Built |
-| 3.N.2 | Unneeded comments removed |
-| 3.N.3 | Code review run; every finding fixed (findings: `--from 3.N.3`) |
-| 3.N.4 | Security review run; every finding fixed (mandatory, never n/a; findings: `--from 3.N.4`) |
-| 3.N.5 | Automated tests pass |
-| 3.N.6 | Size checked against the limits; stacked PR opened |
-| 3.N.7 | PR review comments resolved (each comment: `--from 3.N.7`) |
+| 3.N.1 Building | 3.N.1.1 built |
+| 3.N.2 Testing | 3.N.2.1 automated tests pass · 3.N.2.2 code review · 3.N.2.3 security review (mandatory, never n/a) |
+| 3.N.3 Closing | 3.N.3.1 unneeded comments removed, tests run again · 3.N.3.2 size check, stacked PR opened · 3.N.3.3 PR review comments resolved |
+
+- **Findings inside a phase stay in that phase:** each becomes a fix in its Building, tied to the step
+  that found it: `SPRINT check add <ID> 3.N.1 "<fix>" --from 3.N.2.3`. A PR review comment:
+  `--from 3.N.3.3`. The step can't be ticked until its fixes are done.
+- **Findings from the global Testing (section 4)** go into a phase called **Testing**:
+  `SPRINT check finding <ID> "<fix>" --from 4.1003` adds the fix to the open Testing phase, creating
+  it (with its own tests, reviews and stacked PR) when there is none. The section 4 entry stays open
+  until its fixes are done, then is run again.
+- **Browser / manual tests (4.1004) run only on the person's go.** Ask first, saying what will be
+  tested; then the agent drives what it can (headless browser, API calls) and lists what's left for
+  the person as sub-entries (`4.1004.1`…).
 
 - **Branches:** phase 1 uses the item's branch and the repo's base; phase N branches from phase N−1
   (`<branch>-phase-N` unless the repo's rules name it otherwise) and its PR targets phase N−1's
   branch (`gh pr create --base <previous branch>`). With `stack: false` every phase's PR targets the
   repo's base instead. The PR is opened on the person's go, as every PR.
-- **Size:** `SPRINT size --base <previous branch or origin/<base>> --path <worktree>` before 3.N.6.
+- **Size:** `SPRINT size --base <previous branch or origin/<base>> --path <worktree>` before 3.N.3.2.
   Over a limit → a ⚠️ entry under the phase: split it (a new phase) or keep it on the person's say-so.
 - **The plan changes:** work that doesn't belong in the current phase becomes a new phase, said in
   one line; a phase never grows past the limits quietly.
-- **Review comments** on any phase's PR go under that phase; when a lower PR changes or merges, the
-  branches above it are rebased (said in the log).
+- When a lower PR changes or merges, the branches above it are rebased (said in the log).
 - Reviews and tests use the repo's own commands and review tools (its CLAUDE.md / AGENTS.md); without
   any, the agent's code review and security review.
 - **`gh` is required**: the GitHub CLI, signed in (`gh auth status`).

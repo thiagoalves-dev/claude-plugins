@@ -29,12 +29,14 @@
   render                                  rewrite STATUS.md of every sprint and INDEX.md
 
   check seed ID                           the default checklist (add does this for new items)
-  check add ID UNDER TEXT [--flag] [--from N]
+  check add ID UNDER TEXT [--flag] [--from N]   (options after the text)
                                           new entry under section UNDER (3) or entry UNDER (1.3);
                                           --flag marks it ⚠️, --from ties it to entry N
-  check phase ID TITLE                    Phase N in Building, with its fixed steps (built, comments
-                                          removed, code review, security review, tests, size + PR,
-                                          review comments)
+  check phase ID TITLE                    Phase N in Phases: 3.N.1 Building, 3.N.2 Testing (tests,
+                                          code review, security review), 3.N.3 Closing (comment
+                                          cleanup, size + stacked PR, review comments)
+  check finding ID TEXT --from 4.N        a global Testing finding: a fix in the open "Testing" phase
+                                          (created when there is none)
   check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
@@ -422,6 +424,13 @@ def cmd_check(proj, a):
             made = cl.add_phase(" ".join(a.args))
             line = f"Checklist: added {made[0].key} {made[0].text} ({len(made) - 1} steps)"
             res = {"entry": made[0].to_dict(), "steps": [e.to_dict() for e in made[1:]]}
+        elif a.action == "finding":
+            if not a.args or not a.source:
+                fail("check finding needs --from <section 4 entry> and TEXT")
+            e, created = cl.add_testing_finding(" ".join(a.args), a.source)
+            line = (f"Checklist: added {e.key} {e.text}"
+                    + (" (new Testing phase)" if created else ""))
+            res = {"entry": e.to_dict(), "new_phase": created}
         elif a.action in ("done", "na", "reopen"):
             if len(a.args) != 1:
                 fail(f"check {a.action} needs one entry number")
@@ -567,10 +576,14 @@ def guard_block(proj: Project, item: Item) -> str:
     if pr["stack"]:
         lines += ["", f"Pull requests: one stacked PR per phase (each on the previous phase's branch), "
                   f"one thing each, about {pr['max_lines']} lines and {pr['max_files']} files at most; "
-                  "each phase gets code review, security review and automated tests before its PR."]
-    else:
-        lines += ["", "Pull requests: each phase gets code review, security review and automated tests "
+                  "each phase gets automated tests, code review, security review and comment cleanup "
                   "before its PR."]
+    else:
+        lines += ["", "Pull requests: each phase gets automated tests, code review, security review and "
+                  "comment cleanup before its PR."]
+    lines += ["Findings inside a phase go into that phase; findings from the global Testing (section 4) "
+              "go into a phase called Testing (`check finding`). Browser / manual tests run only on the "
+              "person's go."]
     if cl.phase_line():
         lines += [f"Phases: {cl.phase_line()}"]
     flagged = cl.flagged()
@@ -638,7 +651,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("worktree"); s.add_argument("id"); s.add_argument("--repo", required=True)
     s.add_argument("--slug")
     sub.add_parser("render")
-    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "done", "na", "reopen", "edit"])
+    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen", "edit"])
     s.add_argument("id"); s.add_argument("args", nargs="*")
     s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
     s = sub.add_parser("checklist"); s.add_argument("id", nargs="?")

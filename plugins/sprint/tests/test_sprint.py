@@ -96,7 +96,8 @@ class ChecklistModel(unittest.TestCase):
     def test_defaults_and_numbering(self):
         cl = self.seeded()
         self.assertEqual([e.key for e in cl.entries],
-                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "5.1000", "5.1001", "5.1002"])
+                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "4.1001", "4.1002", "4.1003",
+                          "4.1004", "5.1000", "5.1001"])
         self.assertEqual(cl.add("5", "Tell Sam").key, "5.1")  # before the pinned defaults
         self.assertEqual(cl.add("1", "Read the design").key, "1.4")
         self.assertEqual(cl.add("1.3", "Where is the PR policy?", flag=True).key, "1.3.1")
@@ -117,18 +118,18 @@ class ChecklistModel(unittest.TestCase):
         cl = self.seeded()
         cl.add("1.3", "Where is the PR policy?", flag=True)
         cl.close("1.1")
-        cl.close("5.1002", na=True)
+        cl.close("5.1001", na=True)
         text = cl.render()
-        self.assertIn("### 3. Building\n### 4. Testing", text)  # empty sections keep their heading
+        self.assertIn("### 3. Phases\n### 4. Testing", text)  # empty sections keep their heading
         self.assertIn("  - [ ] 1.3.1 ⚠️ Where is the PR policy?", text)
         self.assertIn("- [x] 1.1 Read the ticket", text)
-        self.assertIn("- [-] 5.1002 Jira status moved", text)
+        self.assertIn("- [-] 5.1001 Jira status moved", text)
         again = Checklist.parse(text)
         self.assertEqual([e.to_dict() for e in again.entries], [e.to_dict() for e in cl.entries])
 
     def test_close_rules_and_progress(self):
         cl = self.seeded()
-        cl.add("3", "Handle the empty state", source="4.1000")
+        cl.add("3", "Handle the empty state", source="4.1000")  # a plain entry still works
         cl.add("1.3", "Where is the PR policy?", flag=True)
         with self.assertRaisesRegex(ChecklistError, "3.1"):
             cl.close("4.1000")
@@ -140,37 +141,60 @@ class ChecklistModel(unittest.TestCase):
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
-        self.assertEqual(cl.progress(), {"total": 10, "done": 4, "open": 6, "percent": 40})
-        self.assertEqual(cl.summary(), "10 items · 4 done · 6 left · 40%")
-        self.assertEqual(len(cl.view(everything=True)), 10)
+        self.assertEqual(cl.progress(), {"total": 13, "done": 4, "open": 9, "percent": 31})
+        self.assertEqual(cl.summary(), "13 items · 4 done · 9 left · 31%")
+        self.assertEqual(len(cl.view(everything=True)), 13)
         cl.reopen("3.1")
         self.assertIn("3.1", [e.key for e in cl.open()])
         self.assertEqual(Checklist().summary(), "—")
 
 
 class Phases(unittest.TestCase):
-    def test_phase_steps_and_line(self):
+    def seeded(self):
         cl = Checklist()
         cl.seed("ticket", "Jira")
+        return cl
+
+    def test_phase_groups_and_line(self):
+        cl = self.seeded()
         made = cl.add_phase("Data model")
-        self.assertEqual([e.key for e in made], ["3.1"] + [f"3.1.{n}" for n in range(1, 8)])
+        self.assertEqual([e.key for e in made],
+                         ["3.1", "3.1.1", "3.1.1.1", "3.1.2", "3.1.2.1", "3.1.2.2", "3.1.2.3",
+                          "3.1.3", "3.1.3.1", "3.1.3.2", "3.1.3.3"])
         self.assertEqual(made[0].text, "Phase 1: Data model")
-        self.assertEqual(made[4].text, "Security review run; every finding fixed")
+        self.assertEqual([made[i].text for i in (1, 3, 7)], ["Building", "Testing", "Closing"])
+        self.assertEqual(made[6].text, "Security review run; every finding fixed")
         self.assertEqual(cl.add_phase("API")[0].key, "3.2")
-        cl.add("3", "Not a phase")  # a plain Building entry doesn't count as a phase
+        cl.add("3", "Not a phase")  # a plain entry doesn't count as a phase
         self.assertEqual(cl.add_phase("UI")[0].text, "Phase 3: UI")
-        cl.add("3.1.3", "Rename the index", source="3.1.3")
-        with self.assertRaisesRegex(ChecklistError, "3.1.3.1"):
-            cl.close("3.1.3")
-        for k in ["3.1.1", "3.1.2", "3.1.3.1", "3.1.3", "3.1.4", "3.1.5", "3.1.6", "3.1.7"]:
+        # a finding inside phase 1: a fix in its Building, tied to the step
+        fix = cl.add("3.1.1", "Escape the input", source="3.1.2.3")
+        self.assertEqual(fix.key, "3.1.1.2")
+        with self.assertRaisesRegex(ChecklistError, "3.1.1.2"):
+            cl.close("3.1.2.3")
+        for k in ["3.1.1.1", "3.1.1.2", "3.1.1", "3.1.2.1", "3.1.2.2", "3.1.2.3", "3.1.2",
+                  "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3", "3.1"]:
             cl.close(k)
-        cl.close("3.1")
-        cl.close("3.2.1")
+        cl.close("3.2.1.1")
         self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/7 · Phase 3 0/7")
-        with self.assertRaisesRegex(ChecklistError, "3.2.2"):
+        with self.assertRaisesRegex(ChecklistError, "3.2.1"):
             cl.close("3.2")
-        again = Checklist.parse(cl.render())
-        self.assertEqual(again.phase_line(), cl.phase_line())
+        self.assertEqual(Checklist.parse(cl.render()).phase_line(), cl.phase_line())
+
+    def test_global_testing_findings_go_to_a_testing_phase(self):
+        cl = self.seeded()
+        cl.add_phase("Data model")
+        e, created = cl.add_testing_finding("Fix the date format", "4.1003")
+        self.assertTrue(created)
+        self.assertEqual(e.key, "3.2.1.2")  # after the phase's own "Built"
+        self.assertEqual(cl.get("3.2").text, "Phase 2: Testing")
+        e2, created = cl.add_testing_finding("Fix the empty state", "4.1004")
+        self.assertFalse(created)
+        self.assertEqual(e2.key, "3.2.1.3")
+        with self.assertRaisesRegex(ChecklistError, "3.2.1.2"):
+            cl.close("4.1003")
+        with self.assertRaises(ChecklistError):
+            cl.add_testing_finding("x", "3.1.2.1")  # not a section 4 entry
 
 
 class Connectors(unittest.TestCase):
@@ -382,7 +406,7 @@ class Cli(unittest.TestCase):
         self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
         self.C("check", "done", "PROJ-1", "3.1")
         code, out, _ = self.C("check", "done", "PROJ-1", "4.1000")
-        self.assertEqual(json.loads(out)["summary"], "10 items · 2 done · 8 left · 20%")
+        self.assertEqual(json.loads(out)["summary"], "13 items · 2 done · 11 left · 15%")
         item = json.loads(self.C("show", "PROJ-1")[1])
         self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
         self.assertIn("Checklist: ticked 4.1000", item["sections"]["Log"])
@@ -392,20 +416,20 @@ class Cli(unittest.TestCase):
         self.assertIn("isn't bound", err)
         self.C("bind", "PROJ-1", "--session", "s-1")
         code, out, _ = self.C("checklist", "--session", "s-1")
-        self.assertIn("PROJ-1 — Fix the login timeout: 10 items · 2 done · 8 left · 20%", out)
+        self.assertIn("PROJ-1 — Fix the login timeout: 13 items · 2 done · 11 left · 15%", out)
         lines = [l for l in out.splitlines() if l.startswith("| 1")]
         self.assertTrue(lines[0].startswith("| 1.1.1 | ⚠️ Design file missing"))
         self.assertNotIn("| 4.1000 |", out)
         self.assertIn("| 4.1000 |", self.C("checklist", "PROJ-1", "--all")[1])
         # counts and flags in the generated views
         self.C("set", "PROJ-1", "--field", "Local status=In progress")
-        self.assertIn("| 2/10 · 20% · ⚠️ 1 |", self.C("sessions")[1])
+        self.assertIn("| 2/13 · 15% · ⚠️ 1 |", self.C("sessions")[1])
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
-        self.assertIn("- Checklist: 10 items · 2 done · 8 left · 20%", status)
+        self.assertIn("- Checklist: 13 items · 2 done · 11 left · 15%", status)
         self.assertIn("1.1.1 — ⚠️ Design file missing", status)
         index = (Path(self.root) / "sprints/INDEX.md").read_text()
         self.assertIn("| 2026-12-02 | [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) "
-                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/10 · 20% |", index)
+                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/13 · 15% |", index)
 
     def hook(self, payload):
         buf = io.StringIO()
@@ -434,6 +458,7 @@ class Cli(unittest.TestCase):
         self.assertIn("3.1 ⚠️ Remember-me checkbox", ctx)
         self.assertIn("one stacked PR per phase", ctx)
         self.assertIn("about 400 lines and 15 files", ctx)
+        self.assertIn("only on the person's go", ctx)
         # an unbound session inside the item's worktree gets it too
         wt = Path(self.root) / "wt"
         wt.mkdir()
@@ -454,7 +479,7 @@ class Cli(unittest.TestCase):
         self.C("set", "PROJ-9", "--field", "Local status=In progress")
         self.assertIn("| — | ", self.C("sessions")[1])
         code, out, _ = self.C("check", "seed", "PROJ-9")
-        self.assertEqual(json.loads(out)["progress"]["total"], 8)
+        self.assertEqual(json.loads(out)["progress"]["total"], 11)
         self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
 
     def test_phase_and_pr_config_cli(self):
@@ -462,9 +487,14 @@ class Cli(unittest.TestCase):
         self.C("add", "PROJ-1", "--title", "t")
         code, out, err = self.C("check", "phase", "PROJ-1", "Data", "model")
         self.assertEqual(code, 0, err)
-        self.assertEqual(len(json.loads(out)["steps"]), 7)
+        self.assertEqual(len(json.loads(out)["steps"]), 10)
         self.C("bind", "PROJ-1", "--session", "s")
         self.assertIn("Phase 1 0/7", self.C("checklist", "PROJ-1")[1])
+        code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1004")
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["entry"]["id"], r["new_phase"]), ("3.2.1.2", True))
+        self.assertEqual(self.C("check", "finding", "PROJ-1", "x")[0], 1)  # --from required
         self.assertEqual(json.loads(self.C("pr-config")[1]),
                          {"stack": True, "max_lines": 400, "max_files": 15})
         self.assertEqual(json.loads(self.C("pr-config", "--max-lines", "300", "--stack", "no")[1]),
