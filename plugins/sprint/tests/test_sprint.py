@@ -196,6 +196,14 @@ class Phases(unittest.TestCase):
         with self.assertRaises(ChecklistError):
             cl.add_testing_finding("x", "3.1.2.1")  # not a section 4 entry
 
+    def test_security_reviews_are_never_na(self):
+        cl = self.seeded()
+        cl.add_phase("Data model")
+        for key in ("3.1.2.3", "4.1001"):
+            with self.assertRaisesRegex(ChecklistError, "mandatory"):
+                cl.close(key, na=True)
+        cl.close("4.1004", na=True)  # other entries can be n/a
+
 
 class Connectors(unittest.TestCase):
     def test_nouns_and_urls(self):

@@ -113,7 +113,8 @@ PHASE_STEPS = [  # (group, its steps): 3.N.1 Building, 3.N.2 Testing, 3.N.3 Clos
                  "Size checked against the limits; stacked PR opened",
                  "PR review comments resolved"]),
 ]
-TESTING_PHASE = "Testing"  # the phase that takes the global Testing findings
+TESTING_PHASE = "Testing"
+MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a  # the phase that takes the global Testing findings
 
 
 class Checklist:
@@ -270,6 +271,8 @@ class Checklist:
 
     def close(self, key: str, na: bool = False) -> Entry:
         e = self.get(key)
+        if na and MANDATORY.match(e.text):
+            raise ChecklistError(f"{key} ({e.text}) is mandatory: it can't be marked n/a")
         if not na:
             blocking = self.blockers(e)
             if blocking:
