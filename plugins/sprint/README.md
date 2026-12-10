@@ -5,13 +5,25 @@ session, another machine) and pick up exactly where you left off.
 
 - The items come from your tool: **Jira** (tickets in sprints) or **Linear** (issues in cycles).
   Everything the plugin says uses that tool's words.
-- Each item gets its own Markdown file with a field table, Summary, Plan, Decisions and a dated
-  **Log**. The agent logs every prompt, step, piece of feedback and decision there.
+- Each item gets its own Markdown file with a field table, Summary, **Requirements**, **Standards**,
+  Plan, **Checklist**, Decisions and a dated **Log**. The agent logs every prompt, step, piece of
+  feedback and decision there.
+- **A living checklist per item**, in five sections (Understanding, Planning, Building, Testing,
+  Closing) with numeric ids (`3.2`, `1.3.1`). It starts with defaults (read the item, write down the
+  requirements, read the PR and code standards, plan approved, local review, full test suite,
+  requirements review, comment cleanup, PRs, tool status) and the agent adds every finding, failed
+  run, review comment and decision that creates work as it happens, without asking. Entries are
+  ticked only once verified; an item can't be Done with open entries.
+- **Requirements and standards stay in the context.** A hook adds the item's requirements, its
+  standards (PR policy, company policies, code standards) and open ⚠️ entries to every prompt of
+  the session working on it. Anything that isn't a requirement is flagged ⚠️ and waits for you;
+  agreed requirement changes are posted to the tool as "Requirement changed/added" comments.
 - Sync keeps every tracked item's tool status and **assignee** current. When an item is unassigned
   from you, given to someone else or moved out of the sprint, it gets a ⚠️ flag naming who and when,
   and you're asked whether to pause or drop it.
 - `STATUS.md` in the sprint folder is generated from the item files: what is in progress, where it
-  stopped, the next step, the agreed order, open questions and the history of finished items.
+  stopped, the next step, checklist counts, the agreed order, open questions and the history of
+  finished items. `INDEX.md` in the sprints folder lists every item ever, newest first.
 
 ## Commands
 
@@ -20,7 +32,8 @@ session, another machine) and pick up exactly where you left off.
 | `/sprint:connect [jira\|linear]` | Picks the tool, checks its session connector and helps connect it, asks for the settings, runs a test read and creates the current sprint folder |
 | `/sprint:status [ID]` | Syncs with the tool and shows this session's item: where it stopped and the next step. Say "let's continue my sprint" after a restart |
 | `/sprint:sessions` | Every item in progress across all sessions, linked to the tool, with a short status each |
-| `/sprint:start <ID>` | Fetches the item by id from the tool, creates its file, reads the repo's conventions, and creates the worktree and branch on your go |
+| `/sprint:start <ID>` | Fetches the item by id from the tool, creates its file and checklist, writes down its requirements (in the file and the tool) and the repo's standards, and creates the worktree and branch on your go |
+| `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): open entries, ⚠️ first; `all` shows every entry |
 
 ## Setup
 
@@ -44,12 +57,15 @@ the work repo):
 ```
 
 Jira and Linear are read through the session's claude.ai connectors (Atlassian, Linear): no tokens
-to manage. Nothing is written to the tool, the work repo or GitHub without your go.
+to manage. Nothing is written to the tool, the work repo or GitHub without your go, except the
+item's requirements at start and "Requirement changed/added" comments after you decide a change.
 
 ## Layout
 
 ```
 sprints/
+  INDEX.md             generated: every item ever, newest first, with checklist counts
+  sessions.json        which Claude Code session works on which item (for the hook)
   2026-12-01/          one folder per sprint, named by its start date
     sprint.json        name, dates, goal, agreed order, open questions
     STATUS.md          generated resume point; never edit by hand
@@ -57,3 +73,32 @@ sprints/
 ```
 
 Unfinished items move to the next sprint's folder with their whole history (`carry`).
+
+## The checklist
+
+```
+### 1. Understanding
+- [x] 1.1 Read the ticket, its attachments and linked artifacts
+- [x] 1.2 Write down the requirements, in this file and in Jira
+- [x] 1.3 Read the PR policy, company policies and code standards
+  - [ ] 1.3.1 ⚠️ Couldn't find the PR policy: where is it?
+### 2. Planning
+- [x] 2.1000 Plan approved by the person before building starts
+### 3. Building
+- [x] 3.1 Raise the session timeout to 30 minutes
+- [ ] 3.2 Handle the expired-token response (from 4.1000)
+### 4. Testing
+- [ ] 4.1000 Local code review run; every finding added to Building and fixed
+- [ ] 4.1001 Full test suite passes (the repo's own command)
+### 5. Closing
+- [ ] 5.1000 Requirements reviewed: what was built meets every one
+- [ ] 5.1001 Unneeded comments removed, then the tests run again
+- [ ] 5.1002 PRs created (if applicable)
+- [ ] 5.1003 Jira status moved
+```
+
+- Defaults that must stay last use 1000+, so new entries (`3.1`, `3.2`…) sort before them. Ids are
+  never renumbered. `[-]` is n/a and counts as done.
+- `(from 4.1000)` ties a finding to the entry that raised it: 4.1000 (and 5.1000, the requirements
+  review) can't be ticked while anything they found is open.
+- Items from 0.2.0 keep working without a checklist; `sprint.py check seed <ID>` adds one.

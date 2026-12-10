@@ -17,6 +17,9 @@ After every meaningful step on an item:
 
 Several small steps from one prompt can share one line. Never let a turn end with work unlogged.
 
+Every `SPRINT check …` call logs itself. Work that a step creates (a finding, a failed run, a
+follow-up) goes on the checklist as well as in the log: [checklist.md](checklist.md).
+
 ## How
 
 ```
@@ -28,12 +31,15 @@ SPRINT set <ID> --field "Worktree=<path>" --field "Branch=<name>" --field "PR=<u
 
 - `--stopped` and `--next` are what a new session reads first: make them specific enough to resume
   from cold ("test for the timeout written, failing as expected; next: the fix in the session config").
-- Local statuses: Not started, In progress, Paused, In review, Blocked, Done, Dropped.
+- Local statuses: Not started, In progress, Paused, In review, Blocked, Done, Dropped. Done is
+  refused while the checklist has open entries (`--force` only on the person's say-so).
 - **Attention** is set by sync (`SPRINT update`) when an item is no longer the person's or left the
   sprint; setting the item Paused, Dropped or Done clears it.
-- The plan goes into the item's `## Plan` section (edit the file; keep the field table and headings).
+- The plan goes into the item's `## Plan` section, the requirements into `## Requirements` and the
+  standards into `## Standards` (edit the file; keep the field table and headings). `## Checklist`
+  is written only by `SPRINT check`.
 - No personal data in logs: use the tool's ids, work-order ids, never customer names.
-- The CLI rewrites STATUS.md on every write. Never edit STATUS.md by hand.
+- The CLI rewrites STATUS.md and INDEX.md on every write. Never edit them by hand.
 
 ## Then save
 

@@ -10,13 +10,17 @@
     ...
 
     ## Summary
+    ## Requirements      numbered; mirrored in the tool
+    ## Standards         PR policy, company policies, code standards (short rules + source)
     ## Plan
+    ## Checklist         written only by sprint.py (checklist.py)
     ## Decisions
     ## Log
     - 2026-12-02 14:03 — what happened
 
 The table is parsed and rewritten; the sections are kept as written, except that `log` and
-`decide` append lines to the Log and Decisions sections.
+`decide` append lines to the Log and Decisions sections and `check` rewrites the Checklist.
+Files from before 0.3.0 have no Requirements, Standards or Checklist: they are added empty.
 """
 from __future__ import annotations
 
@@ -32,7 +36,7 @@ FIELDS = [
     "Worktree", "Branch",
     "PR", "Where it stopped", "Next step", "Started", "Finished", "Updated",
 ]
-SECTIONS = ["Summary", "Plan", "Decisions", "Log"]
+SECTIONS = ["Summary", "Requirements", "Standards", "Plan", "Checklist", "Decisions", "Log"]
 
 LOCAL_STATUSES = ["Not started", "In progress", "Paused", "In review", "Blocked", "Done", "Dropped"]
 ACTIVE = {"In progress", "Paused", "In review", "Blocked"}

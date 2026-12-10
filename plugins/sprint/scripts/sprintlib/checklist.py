@@ -1,0 +1,224 @@
+"""The living checklist of one item: the `## Checklist` section of its file.
+
+    ### 1. Understanding
+    - [x] 1.1 Read the ticket, its attachments and linked artifacts
+      - [ ] 1.1.1 ⚠️ The design file isn't attached: where is it?
+    ### 2. Planning
+    - [ ] 2.1000 Plan approved by the person before building starts
+    ### 3. Building
+    - [ ] 3.1 Handle the empty state (from 4.1000)
+    ...
+
+States: `[ ]` open, `[x]` done (verified), `[-]` not applicable (counts as done).
+IDs are numeric (`<section>.<n>[.<n>...]`), sorted numerically and never renumbered. Defaults that
+must stay last in their section use 1000+, so later entries (3.1, 3.2…) sort before them.
+An entry whose text starts with ⚠️ is flagged: shown first everywhere until it's closed.
+`(from N)` at the end of an entry ties it to entry N: N can't be ticked while it is open.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+SECTIONS = {1: "Understanding", 2: "Planning", 3: "Building", 4: "Testing", 5: "Closing"}
+PINNED = 1000  # first number of the defaults that stay last in their section
+
+OPEN, DONE, NA = " ", "x", "-"
+FLAG = "⚠️"
+
+_LINE = re.compile(r"^\s*- \[([ xX-])\] (\d+(?:\.\d+)+) (.*)$")
+_FROM = re.compile(r"\(from (\d+(?:\.\d+)+)\)\s*$")
+
+
+class ChecklistError(ValueError):
+    pass
+
+
+def parse_id(text: str) -> Tuple[int, ...]:
+    if not re.fullmatch(r"\d+(?:\.\d+)*", text or ""):
+        raise ChecklistError(f"{text!r} is not a checklist number (e.g. 3 or 3.2 or 1.3.1)")
+    parts = tuple(int(p) for p in text.split("."))
+    if parts[0] not in SECTIONS:
+        raise ChecklistError(f"section {parts[0]} doesn't exist; sections: "
+                             + ", ".join(f"{n} {s}" for n, s in SECTIONS.items()))
+    return parts
+
+
+def fmt_id(parts: Tuple[int, ...]) -> str:
+    return ".".join(str(p) for p in parts)
+
+
+@dataclass
+class Entry:
+    id: Tuple[int, ...]
+    state: str
+    text: str
+
+    @property
+    def key(self) -> str:
+        return fmt_id(self.id)
+
+    @property
+    def closed(self) -> bool:
+        return self.state in (DONE, NA)
+
+    @property
+    def flagged(self) -> bool:
+        return self.text.startswith(FLAG)
+
+    @property
+    def source(self) -> Optional[str]:
+        m = _FROM.search(self.text)
+        return m.group(1) if m else None
+
+    def line(self) -> str:
+        indent = "  " * (len(self.id) - 2)
+        return f"{indent}- [{self.state}] {self.key} {self.text}"
+
+    def to_dict(self) -> dict:
+        return {"id": self.key, "state": {OPEN: "open", DONE: "done", NA: "n/a"}[self.state],
+                "text": self.text, "flagged": self.flagged, "from": self.source}
+
+
+def defaults(noun: str, tool: str) -> List[Entry]:
+    rows = [
+        ("1.1", f"Read the {noun}, its attachments and linked artifacts"),
+        ("1.2", f"Write down the requirements, in this file and in {tool}"),
+        ("1.3", "Read the PR policy, company policies and code standards"),
+        ("2.1000", "Plan approved by the person before building starts"),
+        ("4.1000", "Local code review run; every finding added to Building and fixed"),
+        ("4.1001", "Full test suite passes (the repo's own command)"),
+        ("5.1000", "Requirements reviewed: what was built meets every one"),
+        ("5.1001", "Unneeded comments removed, then the tests run again"),
+        ("5.1002", "PRs created (if applicable)"),
+        ("5.1003", f"{tool} status moved"),
+    ]
+    return [Entry(parse_id(i), OPEN, t) for i, t in rows]
+
+
+class Checklist:
+    def __init__(self, entries: Optional[List[Entry]] = None):
+        self.entries: List[Entry] = sorted(entries or [], key=lambda e: e.id)
+
+    # --- reading -----------------------------------------------------------------------
+
+    @classmethod
+    def parse(cls, body: str) -> "Checklist":
+        entries, seen = [], set()
+        for line in (body or "").splitlines():
+            m = _LINE.match(line)
+            if not m:
+                continue
+            ident = tuple(int(p) for p in m.group(2).split("."))
+            if ident in seen or ident[0] not in SECTIONS:
+                continue
+            seen.add(ident)
+            entries.append(Entry(ident, m.group(1).lower(), m.group(3).strip()))
+        return cls(entries)
+
+    def render(self) -> str:
+        if not self.entries:
+            return ""
+        out = []
+        for n, name in SECTIONS.items():
+            out.append(f"### {n}. {name}")
+            out += [e.line() for e in self.entries if e.id[0] == n]
+        return "\n".join(out)
+
+    def __bool__(self) -> bool:
+        return bool(self.entries)
+
+    def get(self, key: str) -> Entry:
+        ident = parse_id(key)
+        for e in self.entries:
+            if e.id == ident:
+                return e
+        raise ChecklistError(f"no checklist entry {key}")
+
+    def children(self, entry: Entry) -> List[Entry]:
+        n = len(entry.id)
+        return [e for e in self.entries if len(e.id) > n and e.id[:n] == entry.id]
+
+    def blockers(self, entry: Entry) -> List[Entry]:
+        """Open entries that keep `entry` from being ticked: its sub-entries and those raised from it."""
+        return [e for e in self.entries if not e.closed and e is not entry
+                and (e in self.children(entry) or e.source == entry.key)]
+
+    def open(self) -> List[Entry]:
+        return [e for e in self.entries if not e.closed]
+
+    def flagged(self) -> List[Entry]:
+        return [e for e in self.entries if e.flagged and not e.closed]
+
+    def progress(self) -> Dict[str, int]:
+        total = len(self.entries)
+        done = sum(1 for e in self.entries if e.closed)
+        return {"total": total, "done": done, "open": total - done,
+                "percent": round(100 * done / total) if total else 0}
+
+    def summary(self) -> str:
+        p = self.progress()
+        if not p["total"]:
+            return "—"
+        return f"{p['total']} items · {p['done']} done · {p['open']} left · {p['percent']}%"
+
+    def view(self, everything: bool = False) -> List[Entry]:
+        """Flagged first, then the rest in checklist order; open entries only unless `everything`."""
+        rows = self.entries if everything else self.open()
+        return [e for e in rows if e.flagged and not e.closed] + \
+               [e for e in rows if not (e.flagged and not e.closed)]
+
+    # --- writing -----------------------------------------------------------------------
+
+    def seed(self, noun: str, tool: str) -> None:
+        if self.entries:
+            raise ChecklistError("the checklist already has entries")
+        self.entries = defaults(noun, tool)
+
+    def add(self, under: str, text: str, flag: bool = False, source: Optional[str] = None) -> Entry:
+        parent = parse_id(under)
+        if len(parent) > 1:
+            self.get(under)  # sub-entry: the parent must exist
+        if source:
+            self.get(source)
+        text = " ".join(text.split())
+        if not text:
+            raise ChecklistError("an entry needs text")
+        if flag and not text.startswith(FLAG):
+            text = f"{FLAG} {text}"
+        if source and not _FROM.search(text):
+            text = f"{text} (from {source})"
+        siblings = [e.id[len(parent)] for e in self.entries
+                    if len(e.id) == len(parent) + 1 and e.id[:len(parent)] == parent]
+        cap = PINNED if len(parent) == 1 else None  # new section entries sort before the pinned defaults
+        used = [n for n in siblings if cap is None or n < cap]
+        nxt = max(used, default=0) + 1
+        if cap is not None and nxt >= cap:
+            raise ChecklistError(f"section {under} is full below {cap}")
+        entry = Entry(parent + (nxt,), OPEN, text)
+        self.entries = sorted(self.entries + [entry], key=lambda e: e.id)
+        return entry
+
+    def close(self, key: str, na: bool = False) -> Entry:
+        e = self.get(key)
+        if not na:
+            blocking = self.blockers(e)
+            if blocking:
+                raise ChecklistError(f"{key} can't be ticked while these are open: "
+                                     + ", ".join(b.key for b in blocking))
+        e.state = NA if na else DONE
+        return e
+
+    def reopen(self, key: str) -> Entry:
+        e = self.get(key)
+        e.state = OPEN
+        return e
+
+    def edit(self, key: str, text: str) -> Entry:
+        e = self.get(key)
+        text = " ".join(text.split())
+        if not text:
+            raise ChecklistError("an entry needs text")
+        e.text = text
+        return e

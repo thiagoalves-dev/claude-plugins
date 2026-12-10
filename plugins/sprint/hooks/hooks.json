@@ -1,0 +1,28 @@
+{
+  "description": "sprint: keep the bound item's requirements, standards and open ⚠️ checklist entries in the context",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/sprint.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/sprint.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

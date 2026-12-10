@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10
+
+- **A living checklist per item.** New items get a `## Checklist` with five sections
+  (Understanding, Planning, Building, Testing, Closing), numeric ids (`3.2`, `1.3.1`, defaults that
+  stay last at 1000+) and default entries. `sprint.py check add|done|na|reopen|edit|seed`; the agent
+  adds every finding, failed run, review comment and decision that creates work, without asking.
+  `(from N)` ties findings to the entry that raised them; that entry can't be ticked while they're
+  open. Done is refused while entries are open (`--force` on the person's say-so).
+- **`/sprint:checklist [all] [ID]`**: this session's item without an id; open entries (⚠️ first) or
+  everything. `/sprint:status`, `/sprint:sessions` and STATUS.md show counts
+  ("150 items · 120 done · 30 left · 80%").
+- **Requirements and Standards sections**, written at `/sprint:start` (requirements also posted to
+  the tool when they aren't all there). Off-requirement work becomes a ⚠️ entry; agreed changes are
+  posted as "Requirement changed/added" comments.
+- **Hook:** on every prompt (and after compaction or resume) the session's item adds its
+  requirements, standards and open ⚠️ entries to the context. Sessions are bound with
+  `sprint.py bind` (`sessions.json`) or by working inside the item's worktree.
+- **`INDEX.md`**: every item in every sprint, newest first, with checklist counts.
+  `/sprint:connect` offers a pointer to it in the project's instructions file.
+- 0.2.0 item files keep working: the new sections are added empty, no checklist until
+  `check seed`.
+
 ## 0.2.0 — 2026-12-03
 
 - **Sync notices when an item stops being yours.** Tracked items now record their **Assignee**.

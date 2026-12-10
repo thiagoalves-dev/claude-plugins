@@ -5,14 +5,17 @@
 ```
 skills/*/SKILL.md              what the agent does per command
 references/logging.md          when and how every step is logged (all skills)
+references/checklist.md        the checklist, requirements and standards rules (all skills)
+hooks/hooks.json               UserPromptSubmit + SessionStart(compact|resume) → `sprint.py hook`
 references/sync.md             bring the sprint folder up to date with the tool
 references/connectors/<name>.md   how to check, connect and read one tool through its session connector
 scripts/sprint.py              the CLI (argparse); the only writer of item files and STATUS.md
 scripts/sprintlib/
   connectors.py                REGISTRY: one Connector per tool (nouns, settings, link template, id pattern)
   item.py                      Item, parse() and render() for item format v1
-  project.py                   .sprint.json, sprint folders, item lookup, worktree planning
-  status.py                    STATUS.md and the sessions table
+  checklist.py                 the Checklist section: ids, defaults, add/close rules, counts
+  project.py                   .sprint.json, sprint folders, item lookup, session bindings, worktree planning
+  status.py                    STATUS.md, INDEX.md and the sessions table
 tests/test_sprint.py           unit tests
 ```
 
@@ -21,8 +24,12 @@ tests/test_sprint.py           unit tests
 - **Deterministic work lives in code; judgment lives in skills.** File formats, STATUS.md, links,
   the sessions view and worktree paths are Python (tested). Reading the tool, choosing the repo and
   writing summaries is the agent's job.
-- **The CLI is the only writer of the field table and STATUS.md.** The agent may edit an item's
-  sections (Summary, Plan) directly.
+- **The CLI is the only writer of the field table, the Checklist, STATUS.md and INDEX.md.** The
+  agent may edit an item's other sections (Summary, Requirements, Standards, Plan) directly.
+- **The hook never breaks a session.** `sprint.py hook` prints nothing when there is no project, no
+  bound item, the item is closed, or anything fails. A session is bound by `/sprint:start`,
+  `/sprint:status` and `/sprint:checklist` (`bind`, with `${CLAUDE_SESSION_ID}`), or by working
+  inside an item's worktree.
 - **The tool is read through the session's connector**, never with stored tokens. Writes to the tool,
   the work repo or GitHub happen only on the person's go.
 - **Standard library only**, Python 3.9+. `from __future__ import annotations` in every module.

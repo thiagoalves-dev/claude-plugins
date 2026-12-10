@@ -14,7 +14,8 @@ Every session logs its item into the same project, so the item files are the sha
 2. `SPRINT sessions` and print its table exactly as the command prints it (same cells, same words;
    no rewording or shortening): one row per item in progress (In progress,
    Paused, In review, Blocked) from every sprint folder, newest update first. Each id links to the
-   item in the tool; the status columns are each session's own last record.
+   item in the tool; the status columns are each session's own last record; Checklist is
+   done/total, the percentage and the number of open ⚠️ entries.
 3. A row updated more than a day ago with status In progress: add one line under the table saying
    it may be stale ("PROJ-1: last logged 2026-11-30").
 4. Close with one line: `➡️` the row the person is most likely to pick up (the most recent one not
