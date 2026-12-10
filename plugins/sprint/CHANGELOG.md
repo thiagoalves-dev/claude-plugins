@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.4.0 — 2026-12-10
+
+- **Phases and stacked PRs.** Section 3 is now **Phases**. The plan (2.1000) splits the work into
+  phases: one thing each, reviewable and mergeable on its own, within the PR size limits.
+  `sprint.py check phase <ID> "<title>"` adds `3.N Phase N` with three groups: Building (built),
+  Testing (automated tests, code review, **security review, mandatory**) and Closing (comment
+  cleanup and tests again, size check + stacked PR on the previous phase's branch via `gh`, PR
+  review comments resolved). A small item is one phase. Findings inside a phase are fixes in its
+  Building, tied to the step that found them.
+- **Global Testing** (section 4): final code review, final security review, final comment cleanup,
+  full build and test suite on the top of the stack, browser / manual tests only on the person's
+  go. Its findings go into a phase called Testing (`sprint.py check finding <ID> "<fix>" --from 4.N`), created
+  when needed. Closing is requirements review and tool status.
+- **PR settings** in `.sprint.json` (`pull_requests`: `stack`, `max_lines` 400, `max_files` 15),
+  shown and changed with `sprint.py pr-config`, asked at `/sprint:connect`.
+- **`sprint.py size --base <ref>`**: lines and files changed against the limits.
+- `/sprint:checklist`, STATUS.md and the hook show one line per phase; the hook also states the PR
+  and findings rules. `gh` (signed in) is now required.
+
+## 0.3.0 — 2026-12-10
+
+- **A living checklist per item.** New items get a `## Checklist` with five sections
+  (Understanding, Planning, Building, Testing, Closing), numeric ids (`3.2`, `1.3.1`, defaults that
+  stay last at 1000+) and default entries. `sprint.py check add|done|na|reopen|edit|seed`; the agent
+  adds every finding, failed run, review comment and decision that creates work, without asking.
+  `(from N)` ties findings to the entry that raised them; that entry can't be ticked while they're
+  open. Done is refused while entries are open (`--force` on the person's say-so).
+- **`/sprint:checklist [all] [ID]`**: this session's item without an id; open entries (⚠️ first) or
+  everything. `/sprint:status`, `/sprint:sessions` and STATUS.md show counts
+  ("150 items · 120 done · 30 left · 80%").
+- **Requirements and Standards sections**, written at `/sprint:start` (requirements also posted to
+  the tool when they aren't all there). Off-requirement work becomes a ⚠️ entry; agreed changes are
+  posted as "Requirement changed/added" comments.
+- **Hook:** on every prompt (and after compaction or resume) the session's item adds its
+  requirements, standards and open ⚠️ entries to the context. Sessions are bound with
+  `sprint.py bind` (`sessions.json`) or by working inside the item's worktree.
+- **`INDEX.md`**: every item in every sprint, newest first, with checklist counts.
+  `/sprint:connect` offers a pointer to it in the project's instructions file.
+- 0.2.0 item files keep working: the new sections are added empty, no checklist until
+  `check seed`.
+
 ## 0.2.0 — 2026-12-03
 
 - **Sync notices when an item stops being yours.** Tracked items now record their **Assignee**.

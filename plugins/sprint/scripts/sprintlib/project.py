@@ -8,7 +8,9 @@
       "dir": "sprints",                                  # sprint folders, relative to the root
       "repos": "~/Coding",                               # where work repos are cloned
       "worktree": "~/Coding/worktrees/{repo}-{id}",      # worktree path per item
-      "branch": "{id}/{slug}"                            # default branch name (repo docs win)
+      "branch": "{id}/{slug}",                           # default branch name (repo docs win)
+      "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15}
+                                                         # one stacked PR per phase, size limits
     }
 
 Layout under "dir":
@@ -16,6 +18,8 @@ Layout under "dir":
     <dir>/<sprint start YYYY-MM-DD>/sprint.json   name, dates, order, open questions
     <dir>/<sprint start>/STATUS.md                generated: the resume point
     <dir>/<sprint start>/<ID>.md                  one file per item (item.py)
+    <dir>/INDEX.md                                generated: every item ever, newest first
+    <dir>/sessions.json                           which Claude Code session works on which item
 """
 from __future__ import annotations
 
@@ -32,6 +36,9 @@ from .item import Item, parse, render
 CONFIG_NAME = ".sprint.json"
 SPRINT_META = "sprint.json"
 STATUS_NAME = "STATUS.md"
+INDEX_NAME = "INDEX.md"
+SESSIONS_NAME = "sessions.json"
+MAX_SESSIONS = 100
 _DATE_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 DEFAULTS = {
@@ -40,6 +47,9 @@ DEFAULTS = {
     "worktree": "~/Coding/worktrees/{repo}-{id}",
     "branch": "{id}/{slug}",
 }
+
+
+PR_DEFAULTS = {"stack": True, "max_lines": 400, "max_files": 15}
 
 
 class NoProject(RuntimeError):
@@ -102,6 +112,12 @@ class Project:
         proj = cls(root)
         proj.sprints_dir.mkdir(parents=True, exist_ok=True)
         return proj
+
+    @property
+    def pull_requests(self) -> dict:
+        cfg = dict(PR_DEFAULTS)
+        cfg.update(self.config.get("pull_requests") or {})
+        return cfg
 
     def save_config(self) -> None:
         self.config_path.write_text(json.dumps(self.config, indent=2) + "\n")
@@ -200,6 +216,49 @@ class Project:
 
     def all_items(self) -> List[Tuple[Path, Item]]:
         return [(d, it) for d in self.sprint_dirs() for it in self.items(d)]
+
+    def find_item(self, item_id: str) -> Optional[Item]:
+        try:
+            return self.load_item(item_id)
+        except (KeyError, ValueError):
+            return None
+
+    # --- sessions ------------------------------------------------------------------------
+
+    @property
+    def sessions_path(self) -> Path:
+        return self.sprints_dir / SESSIONS_NAME
+
+    def bindings(self) -> Dict[str, dict]:
+        try:
+            data = json.loads(self.sessions_path.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def bind(self, session: str, item_id: str) -> None:
+        data = self.bindings()
+        data.pop(session, None)
+        data[session] = {"id": item_id, "at": stamp()}
+        keep = list(data.items())[-MAX_SESSIONS:]  # newest last; old sessions fall off
+        self.sprints_dir.mkdir(parents=True, exist_ok=True)
+        self.sessions_path.write_text(json.dumps(dict(keep), indent=2) + "\n")
+
+    def bound(self, session: Optional[str] = None, cwd: Optional[str] = None) -> Optional[str]:
+        """The item a session works on: its binding, else the item whose worktree holds `cwd`."""
+        if session:
+            hit = self.bindings().get(session)
+            if hit and hit.get("id"):
+                return hit["id"]
+        if cwd:
+            here = Path(cwd).resolve()
+            for _, it in self.all_items():
+                wt = it.get("Worktree")
+                if wt:
+                    w = Path(os.path.expanduser(wt)).resolve()
+                    if here == w or w in here.parents:
+                        return it.id
+        return None
 
     def worktree_plan(self, item: Item, repo: str, slug: str = "") -> dict:
         slug = slug or slugify(item.title)

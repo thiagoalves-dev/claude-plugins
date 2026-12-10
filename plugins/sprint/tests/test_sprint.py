@@ -14,6 +14,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import sprint as cli  # noqa: E402
 from sprintlib import connectors  # noqa: E402
+from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
 from sprintlib.item import FormatError, Item, parse, render  # noqa: E402
 
 SAMPLE = """# PROJ-1 — Fix the thing
@@ -86,6 +87,124 @@ class ItemFormat(unittest.TestCase):
         self.assertIn("| Next step | a \\| b c |", render(item))
 
 
+class ChecklistModel(unittest.TestCase):
+    def seeded(self):
+        cl = Checklist()
+        cl.seed("ticket", "Jira")
+        return cl
+
+    def test_defaults_and_numbering(self):
+        cl = self.seeded()
+        self.assertEqual([e.key for e in cl.entries],
+                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "4.1001", "4.1002", "4.1003",
+                          "4.1004", "5.1000", "5.1001"])
+        self.assertEqual(cl.add("5", "Tell Sam").key, "5.1")  # before the pinned defaults
+        self.assertEqual(cl.add("1", "Read the design").key, "1.4")
+        self.assertEqual(cl.add("1.3", "Where is the PR policy?", flag=True).key, "1.3.1")
+        self.assertEqual(cl.add("1.3.1", "Ask Alex").key, "1.3.1.1")
+        keys = [e.key for e in cl.entries]
+        self.assertLess(keys.index("5.1"), keys.index("5.1000"))
+        self.assertLess(keys.index("1.3.1"), keys.index("1.4"))
+        with self.assertRaises(ChecklistError):
+            cl.add("6", "no such section")
+        with self.assertRaises(ChecklistError):
+            cl.add("3.7", "no such parent")
+        with self.assertRaises(ChecklistError):
+            cl.add("3", "x", source="9.9")
+        with self.assertRaises(ChecklistError):
+            cl.seed("ticket", "Jira")
+
+    def test_round_trip_and_render(self):
+        cl = self.seeded()
+        cl.add("1.3", "Where is the PR policy?", flag=True)
+        cl.close("1.1")
+        cl.close("5.1001", na=True)
+        text = cl.render()
+        self.assertIn("### 3. Phases\n### 4. Testing", text)  # empty sections keep their heading
+        self.assertIn("  - [ ] 1.3.1 ⚠️ Where is the PR policy?", text)
+        self.assertIn("- [x] 1.1 Read the ticket", text)
+        self.assertIn("- [-] 5.1001 Jira status moved", text)
+        again = Checklist.parse(text)
+        self.assertEqual([e.to_dict() for e in again.entries], [e.to_dict() for e in cl.entries])
+
+    def test_close_rules_and_progress(self):
+        cl = self.seeded()
+        cl.add("3", "Handle the empty state", source="4.1000")  # a plain entry still works
+        cl.add("1.3", "Where is the PR policy?", flag=True)
+        with self.assertRaisesRegex(ChecklistError, "3.1"):
+            cl.close("4.1000")
+        with self.assertRaisesRegex(ChecklistError, "1.3.1"):
+            cl.close("1.3")
+        self.assertEqual([e.key for e in cl.view()][0], "1.3.1")  # flagged first
+        cl.close("3.1")
+        cl.close("4.1000")
+        cl.close("1.3.1")
+        cl.close("1.3")
+        self.assertEqual(cl.flagged(), [])
+        self.assertEqual(cl.progress(), {"total": 13, "done": 4, "open": 9, "percent": 31})
+        self.assertEqual(cl.summary(), "13 items · 4 done · 9 left · 31%")
+        self.assertEqual(len(cl.view(everything=True)), 13)
+        cl.reopen("3.1")
+        self.assertIn("3.1", [e.key for e in cl.open()])
+        self.assertEqual(Checklist().summary(), "—")
+
+
+class Phases(unittest.TestCase):
+    def seeded(self):
+        cl = Checklist()
+        cl.seed("ticket", "Jira")
+        return cl
+
+    def test_phase_groups_and_line(self):
+        cl = self.seeded()
+        made = cl.add_phase("Data model")
+        self.assertEqual([e.key for e in made],
+                         ["3.1", "3.1.1", "3.1.1.1", "3.1.2", "3.1.2.1", "3.1.2.2", "3.1.2.3",
+                          "3.1.3", "3.1.3.1", "3.1.3.2", "3.1.3.3"])
+        self.assertEqual(made[0].text, "Phase 1: Data model")
+        self.assertEqual([made[i].text for i in (1, 3, 7)], ["Building", "Testing", "Closing"])
+        self.assertEqual(made[6].text, "Security review run; every finding fixed")
+        self.assertEqual(cl.add_phase("API")[0].key, "3.2")
+        cl.add("3", "Not a phase")  # a plain entry doesn't count as a phase
+        self.assertEqual(cl.add_phase("UI")[0].text, "Phase 3: UI")
+        # a finding inside phase 1: a fix in its Building, tied to the step
+        fix = cl.add("3.1.1", "Escape the input", source="3.1.2.3")
+        self.assertEqual(fix.key, "3.1.1.2")
+        with self.assertRaisesRegex(ChecklistError, "3.1.1.2"):
+            cl.close("3.1.2.3")
+        for k in ["3.1.1.1", "3.1.1.2", "3.1.1", "3.1.2.1", "3.1.2.2", "3.1.2.3", "3.1.2",
+                  "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3", "3.1"]:
+            cl.close(k)
+        cl.close("3.2.1.1")
+        self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/7 · Phase 3 0/7")
+        with self.assertRaisesRegex(ChecklistError, "3.2.1"):
+            cl.close("3.2")
+        self.assertEqual(Checklist.parse(cl.render()).phase_line(), cl.phase_line())
+
+    def test_global_testing_findings_go_to_a_testing_phase(self):
+        cl = self.seeded()
+        cl.add_phase("Data model")
+        e, created = cl.add_testing_finding("Fix the date format", "4.1003")
+        self.assertTrue(created)
+        self.assertEqual(e.key, "3.2.1.2")  # after the phase's own "Built"
+        self.assertEqual(cl.get("3.2").text, "Phase 2: Testing")
+        e2, created = cl.add_testing_finding("Fix the empty state", "4.1004")
+        self.assertFalse(created)
+        self.assertEqual(e2.key, "3.2.1.3")
+        with self.assertRaisesRegex(ChecklistError, "3.2.1.2"):
+            cl.close("4.1003")
+        with self.assertRaises(ChecklistError):
+            cl.add_testing_finding("x", "3.1.2.1")  # not a section 4 entry
+
+    def test_security_reviews_are_never_na(self):
+        cl = self.seeded()
+        cl.add_phase("Data model")
+        for key in ("3.1.2.3", "4.1001"):
+            with self.assertRaisesRegex(ChecklistError, "mandatory"):
+                cl.close(key, na=True)
+        cl.close("4.1004", na=True)  # other entries can be n/a
+
+
 class Connectors(unittest.TestCase):
     def test_nouns_and_urls(self):
         jira, linear = connectors.get("jira"), connectors.get("linear")
@@ -106,6 +225,7 @@ class Cli(unittest.TestCase):
         self.root = self.tmp.name
         self.env = mock.patch.dict(os.environ, {"SPRINT_NOW": "2026-12-02T09:30:00"})
         self.env.start()
+        os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # restored by the patch
 
     def tearDown(self):
         self.env.stop()
@@ -192,7 +312,10 @@ class Cli(unittest.TestCase):
         self.assertEqual(plan["worktree"], "/w/platform-PROJ-1")
         self.assertEqual(plan["branch"], "PROJ-1/login-timeout")
 
-        self.C("set", "PROJ-1", "--field", "Local status=Done")
+        code, _, err = self.C("set", "PROJ-1", "--field", "Local status=Done")
+        self.assertEqual(code, 1)
+        self.assertIn("open checklist entries", err)
+        self.C("set", "PROJ-1", "--field", "Local status=Done", "--force")
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
         self.assertIn("## History", status)
         self.assertIn("| Done | 2026-12-02 |", status)
@@ -278,6 +401,138 @@ class Cli(unittest.TestCase):
         self.assertTrue((Path(self.root) / "sprints/2026-12-16/PROJ-1.md").exists())
         self.assertFalse((Path(self.root) / "sprints/2026-12-01/PROJ-1.md").exists())
         self.assertIn("Carried over from sprint 2026-12-01", json.loads(self.C("show", "PROJ-1")[1])["sections"]["Log"])
+
+    def test_checklist_cli(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "Fix the login timeout")
+        code, out, err = self.C("check", "add", "PROJ-1", "3", "Handle", "the", "empty", "state", "--from", "4.1000")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["entry"]["id"], "3.1")
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1000")
+        self.assertEqual(code, 1)
+        self.assertIn("3.1", err)
+        self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
+        self.C("check", "done", "PROJ-1", "3.1")
+        code, out, _ = self.C("check", "done", "PROJ-1", "4.1000")
+        self.assertEqual(json.loads(out)["summary"], "13 items · 2 done · 11 left · 15%")
+        item = json.loads(self.C("show", "PROJ-1")[1])
+        self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
+        self.assertIn("Checklist: ticked 4.1000", item["sections"]["Log"])
+        # view: needs an id or a bound session
+        code, _, err = self.C("checklist")
+        self.assertEqual(code, 1)
+        self.assertIn("isn't bound", err)
+        self.C("bind", "PROJ-1", "--session", "s-1")
+        code, out, _ = self.C("checklist", "--session", "s-1")
+        self.assertIn("PROJ-1 — Fix the login timeout: 13 items · 2 done · 11 left · 15%", out)
+        lines = [l for l in out.splitlines() if l.startswith("| 1")]
+        self.assertTrue(lines[0].startswith("| 1.1.1 | ⚠️ Design file missing"))
+        self.assertNotIn("| 4.1000 |", out)
+        self.assertIn("| 4.1000 |", self.C("checklist", "PROJ-1", "--all")[1])
+        # counts and flags in the generated views
+        self.C("set", "PROJ-1", "--field", "Local status=In progress")
+        self.assertIn("| 2/13 · 15% · ⚠️ 1 |", self.C("sessions")[1])
+        status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
+        self.assertIn("- Checklist: 13 items · 2 done · 11 left · 15%", status)
+        self.assertIn("1.1.1 — ⚠️ Design file missing", status)
+        index = (Path(self.root) / "sprints/INDEX.md").read_text()
+        self.assertIn("| 2026-12-02 | [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) "
+                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/13 · 15% |", index)
+
+    def hook(self, payload):
+        buf = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(payload)):
+            with contextlib.redirect_stdout(buf):
+                cli.main(["hook"])
+        return buf.getvalue()
+
+    def test_hook(self):
+        self.assertEqual(self.hook(json.dumps({"session_id": "s", "cwd": self.root})), "")  # no project
+        self.assertEqual(self.hook("not json"), "")
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "Fix the login timeout")
+        self.assertEqual(self.hook(json.dumps({"session_id": "s", "cwd": self.root})), "")  # not bound
+        p = Path(self.root) / "sprints/2026-12-01/PROJ-1.md"
+        p.write_text(p.read_text().replace("## Requirements\n", "## Requirements\n\n1. Sessions last 30 minutes.\n"))
+        self.C("check", "add", "PROJ-1", "3", "Remember-me checkbox", "--flag")
+        self.C("bind", "PROJ-1", "--session", "s")
+        out = json.loads(self.hook(json.dumps({"session_id": "s", "cwd": self.root,
+                                               "hook_event_name": "UserPromptSubmit"})))
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        self.assertIn("PROJ-1 — Fix the login timeout", ctx)
+        self.assertIn("1. Sessions last 30 minutes.", ctx)
+        self.assertIn("(none written yet: checklist 1.3)", ctx)
+        self.assertIn("3.1 ⚠️ Remember-me checkbox", ctx)
+        self.assertIn("one stacked PR per phase", ctx)
+        self.assertIn("about 400 lines and 15 files", ctx)
+        self.assertIn("only on the person's go", ctx)
+        # an unbound session inside the item's worktree gets it too
+        wt = Path(self.root) / "wt"
+        wt.mkdir()
+        self.C("set", "PROJ-1", "--field", f"Worktree={wt}")
+        out = self.hook(json.dumps({"session_id": "other", "cwd": str(wt / "src"),
+                                    "hook_event_name": "SessionStart"}))
+        self.assertIn("1. Sessions last 30 minutes.", out)
+        # closed item: nothing
+        self.C("set", "PROJ-1", "--field", "Local status=Dropped")
+        self.assertEqual(self.hook(json.dumps({"session_id": "s", "cwd": self.root})), "")
+
+    def test_old_files_without_checklist(self):
+        self.setup_sprint()
+        p = Path(self.root) / "sprints/2026-12-01/PROJ-9.md"
+        p.write_text(SAMPLE.replace("PROJ-1", "PROJ-9"))
+        code, _, err = self.C("set", "PROJ-9", "--field", "Local status=Done")  # no checklist: no gate
+        self.assertEqual(code, 0, err)
+        self.C("set", "PROJ-9", "--field", "Local status=In progress")
+        self.assertIn("| — | ", self.C("sessions")[1])
+        code, out, _ = self.C("check", "seed", "PROJ-9")
+        self.assertEqual(json.loads(out)["progress"]["total"], 11)
+        self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
+
+    def test_phase_and_pr_config_cli(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t")
+        code, out, err = self.C("check", "phase", "PROJ-1", "Data", "model")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(json.loads(out)["steps"]), 10)
+        self.C("bind", "PROJ-1", "--session", "s")
+        self.assertIn("Phase 1 0/7", self.C("checklist", "PROJ-1")[1])
+        code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1004")
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["entry"]["id"], r["new_phase"]), ("3.2.1.2", True))
+        self.assertEqual(self.C("check", "finding", "PROJ-1", "x")[0], 1)  # --from required
+        self.assertEqual(json.loads(self.C("pr-config")[1]),
+                         {"stack": True, "max_lines": 400, "max_files": 15})
+        self.assertEqual(json.loads(self.C("pr-config", "--max-lines", "300", "--stack", "no")[1]),
+                         {"stack": False, "max_lines": 300, "max_files": 15})
+        cfg = json.loads((Path(self.root) / ".sprint.json").read_text())
+        self.assertEqual(cfg["pull_requests"], {"stack": False, "max_lines": 300})
+        self.assertEqual(self.C("pr-config", "--max-files", "0")[0], 1)
+
+    def test_size(self):
+        import subprocess
+        self.setup_sprint()
+        repo = Path(self.root) / "repo"
+        repo.mkdir()
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+        g("init", "-q", "-b", "main")
+        g("config", "user.email", "sam@example.com")
+        g("config", "user.name", "Sam")
+        (repo / "a.txt").write_text("one\n")
+        g("add", "."); g("commit", "-qm", "base")
+        g("checkout", "-qb", "phase-1")
+        (repo / "a.txt").write_text("one\ntwo\nthree\n")
+        g("commit", "-qam", "more")
+        (repo / "b.txt").write_text("x\ny\n")  # untracked counts too
+        self.C("pr-config", "--max-lines", "3")
+        code, out, err = self.C("size", "--base", "main", "--path", str(repo))
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["lines"], r["files"], r["within_limits"]), (4, 2, False))
+        self.assertEqual(r["over"], ["4 lines > 3"])
+        self.assertEqual(self.C("size", "--base", "nope", "--path", str(repo))[0], 1)
 
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")

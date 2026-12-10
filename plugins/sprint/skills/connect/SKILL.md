@@ -32,11 +32,18 @@ configured, with which settings, and whether its session connector answers (chec
    person's machine: `repos` (where work repos are cloned), `worktree` (path template, `{repo}`,
    `{id}`, `{slug}`) and `branch` (template; a repo's own conventions win when it has them). Use the
    project's own docs (its CLAUDE.md, README) before asking.
+   Also check the GitHub CLI: `gh auth status`. Missing or signed out → help install it and
+   `gh auth login` (the person runs it); every phase's PR is opened with it. Ask for the PR settings
+   too (defaults: stacked PRs, about 400 lines and 15 files per PR; the project's or company's own
+   rules win) and save them with `SPRINT pr-config --stack yes|no --max-lines N --max-files N`.
 4. `SPRINT init <name> --set key=value … [--dir …] [--repos …] [--worktree …] [--branch …]`.
    Re-running it switches tools or changes settings; existing item files are kept.
 5. **Test read and seed:** run [sync](../../references/sync.md). It creates the current sprint
    folder and one file per item assigned to the person.
-6. Follow the project's git rules for `.sprint.json` and the sprint folder.
+6. **Index:** the sprints folder's `INDEX.md` lists every item ever worked on, newest first. If the
+   project's main instructions file (CLAUDE.md or AGENTS.md) has no pointer to it, offer to add
+   one line there (e.g. "Every sprint item ever: `sprints/INDEX.md`"); add it only on the go.
+7. Follow the project's git rules for `.sprint.json` and the sprint folder.
 
 Close with one line: tool, account, sprint name and how many items were found, then
 `➡️ /sprint:status`.

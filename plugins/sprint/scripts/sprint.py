@@ -26,7 +26,33 @@
   status                                  rewrite and print the current sprint's STATUS.md
   sessions [--json]                       every item in progress, across all sprints
   worktree ID --repo R [--slug S]         planned repo path, worktree path and branch (creates nothing)
-  render                                  rewrite STATUS.md of every sprint
+  render                                  rewrite STATUS.md of every sprint and INDEX.md
+
+  check seed ID                           the default checklist (add does this for new items)
+  check add ID UNDER TEXT [--flag] [--from N]   (options after the text)
+                                          new entry under section UNDER (3) or entry UNDER (1.3);
+                                          --flag marks it ⚠️, --from ties it to entry N
+  check phase ID TITLE                    Phase N in Phases: 3.N.1 Building, 3.N.2 Testing (tests,
+                                          code review, security review), 3.N.3 Closing (comment
+                                          cleanup, size + stacked PR, review comments)
+  check finding ID TEXT --from 4.N        a global Testing finding: a fix in the open "Testing" phase
+                                          (created when there is none)
+  check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
+  size --base REF [--path DIR]            lines and files changed from REF's merge base to the
+                                          working tree, against the PR size limits
+  pr-config [--stack yes|no] [--max-lines N] [--max-files N]
+                                          show or change the pull-request settings
+  checklist [ID] [--all] [--json] [--session S] [--cwd D]
+                                          the checklist, open entries only unless --all; with no
+                                          ID, the item this session is bound to
+  bind ID [--session S]                   this Claude Code session works on ID
+  which [--session S] [--cwd D]           the item a session works on
+                                          (--session defaults to $CLAUDE_CODE_SESSION_ID, --cwd to
+                                          the current directory, matched against item worktrees)
+  hook                                    Claude Code hook (stdin JSON): adds the bound item's
+                                          requirements, standards and ⚠️ entries to the context
+
+`set`/`log` refuse Local status=Done while the checklist has open entries, unless --force.
 
 Global: -C DIR runs as if started in DIR. Output is JSON unless noted. Every write rewrites the
 STATUS.md of the item's sprint.
@@ -35,15 +61,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sprintlib import connectors  # noqa: E402
+from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
 from sprintlib.item import CLOSED, EMPTY, FormatError, Item  # noqa: E402
 from sprintlib.project import NoProject, NoSprint, Project, stamp  # noqa: E402
-from sprintlib.status import render_status, session_rows, sessions_table, write_status  # noqa: E402
+from sprintlib.status import (render_status, session_rows, sessions_table, write_index,  # noqa: E402
+                              write_status)
 
 
 QUIET = CLOSED | {"Paused"}  # statuses that need no flag: the person already decided
@@ -69,7 +98,13 @@ def kv(pairs, sep="="):
     return res
 
 
-def apply_status(item: Item, status: str) -> None:
+def apply_status(item: Item, status: str, force: bool = False) -> None:
+    if status == "Done" and not force:
+        left = Checklist.parse(item.sections.get("Checklist", "")).open()
+        if left:
+            raise FormatError(f"{item.id} has {len(left)} open checklist entries ("
+                              + ", ".join(e.key for e in left[:10]) + ("…" if len(left) > 10 else "")
+                              + "); close them, or pass --force when the person says to finish anyway")
     item.set("Local status", status)
     if status == "In progress" and not item.get("Started"):
         item.set("Started", stamp()[:10])
@@ -215,7 +250,10 @@ def cmd_add(proj, a):
     item.set("Local status", "Not started")
     if a.summary:
         item.sections["Summary"] = a.summary
-    item.append("Log", f"- {stamp()} — File created from {conn.label}.")
+    cl = Checklist()
+    cl.seed(conn.noun, conn.label)
+    item.sections["Checklist"] = cl.render()
+    item.append("Log", f"- {stamp()} — File created from {conn.label}, with the default checklist.")
     path = save(proj, item, d)
     meta = proj.meta(d)
     if a.id not in meta["order"]:
@@ -306,7 +344,7 @@ def cmd_set(proj, a):
     try:
         for k, v in kv(a.field).items():
             if k == "Local status":
-                apply_status(item, v)
+                apply_status(item, v, a.force)
             else:
                 item.set(k, v)
     except FormatError as e:
@@ -319,7 +357,7 @@ def cmd_log(proj, a):
     item = load(proj, a.id)
     try:
         if a.status:
-            apply_status(item, a.status)
+            apply_status(item, a.status, a.force)
         if a.stopped is not None:
             item.set("Where it stopped", a.stopped)
         if a.next is not None:
@@ -359,7 +397,222 @@ def cmd_worktree(proj, a):
 def cmd_render(proj, a):
     for d in proj.sprint_dirs():
         write_status(proj, d)
+    write_index(proj)
     out({"ok": True, "sprints": [d.name for d in proj.sprint_dirs()]})
+
+
+def checklist_of(item: Item) -> Checklist:
+    return Checklist.parse(item.sections.get("Checklist", ""))
+
+
+def cmd_check(proj, a):
+    item = load(proj, a.id)
+    cl = checklist_of(item)
+    conn = proj.connector
+    try:
+        if a.action == "seed":
+            cl.seed(conn.noun, conn.label)
+            line, res = "Default checklist created.", {"entries": len(cl.entries)}
+        elif a.action == "add":
+            if len(a.args) < 2:
+                fail("check add needs UNDER and TEXT")
+            e = cl.add(a.args[0], " ".join(a.args[1:]), flag=a.flag, source=a.source)
+            line, res = f"Checklist: added {e.key} {e.text}", {"entry": e.to_dict()}
+        elif a.action == "phase":
+            if not a.args:
+                fail("check phase needs a TITLE")
+            made = cl.add_phase(" ".join(a.args))
+            line = f"Checklist: added {made[0].key} {made[0].text} ({len(made) - 1} steps)"
+            res = {"entry": made[0].to_dict(), "steps": [e.to_dict() for e in made[1:]]}
+        elif a.action == "finding":
+            if not a.args or not a.source:
+                fail("check finding needs --from <section 4 entry> and TEXT")
+            e, created = cl.add_testing_finding(" ".join(a.args), a.source)
+            line = (f"Checklist: added {e.key} {e.text}"
+                    + (" (new Testing phase)" if created else ""))
+            res = {"entry": e.to_dict(), "new_phase": created}
+        elif a.action in ("done", "na", "reopen"):
+            if len(a.args) != 1:
+                fail(f"check {a.action} needs one entry number")
+            e = (cl.reopen(a.args[0]) if a.action == "reopen"
+                 else cl.close(a.args[0], na=a.action == "na"))
+            verb = {"done": "ticked", "na": "marked n/a", "reopen": "reopened"}[a.action]
+            line, res = f"Checklist: {verb} {e.key} {e.text}", {"entry": e.to_dict()}
+        else:  # edit
+            if len(a.args) < 2:
+                fail("check edit needs N and TEXT")
+            e = cl.edit(a.args[0], " ".join(a.args[1:]))
+            line, res = f"Checklist: {e.key} now reads: {e.text}", {"entry": e.to_dict()}
+    except ChecklistError as err:
+        fail(str(err))
+    item.sections["Checklist"] = cl.render()
+    item.append("Log", f"- {stamp()} — {line}")
+    save(proj, item)
+    out({"ok": True, **res, "progress": cl.progress(), "summary": cl.summary()})
+
+
+def session_id(given):
+    """The Claude Code session: --session, else the env var Claude Code sets for its commands."""
+    return given or os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+
+
+def resolve(proj, item_id, session=None, cwd=None) -> str:
+    found = item_id or proj.bound(session_id(session), cwd or os.getcwd())
+    if not found:
+        fail("no item given and this session isn't bound to one: pass the id, or run "
+             "/sprint:start or /sprint:status first")
+    return found
+
+
+def cmd_checklist(proj, a):
+    item = load(proj, resolve(proj, a.id, a.session, a.cwd))
+    cl = checklist_of(item)
+    rows = cl.view(everything=a.all)
+    if a.json:
+        return out({"id": item.id, "title": item.title, "progress": cl.progress(),
+                    "summary": cl.summary(), "phases": cl.phase_line(),
+                    "entries": [e.to_dict() for e in rows]})
+    print(f"{item.id} — {item.title}: {cl.summary()}")
+    if cl.phase_line():
+        print(cl.phase_line())
+    if not cl:
+        print("No checklist yet (`check seed` creates the default one).")
+        return
+    if not rows:
+        print("Every entry is closed.")
+        return
+    print("")
+    print("| # | Entry | State |")
+    print("|---|---|---|")
+    mark = {" ": "open", "x": "✅ done", "-": "n/a"}
+    for e in rows:
+        print(f"| {e.key} | {e.text.replace('|', chr(92) + '|')} | {mark[e.state]} |")
+
+
+def git_size(path: str, base: str) -> dict:
+    import subprocess
+    def git(*args):
+        r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+        if r.returncode:
+            fail(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
+        return r.stdout
+    mb = git("merge-base", base, "HEAD").strip()
+    lines = files = 0
+    for row in git("diff", "--numstat", mb).splitlines():
+        add, rem, _ = row.split("\t", 2)
+        files += 1
+        lines += (int(add) if add.isdigit() else 0) + (int(rem) if rem.isdigit() else 0)
+    untracked = [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if f]
+    for f in untracked:
+        files += 1
+        try:
+            lines += sum(1 for _ in open(Path(path) / f, errors="ignore"))
+        except OSError:
+            pass
+    return {"base": base, "merge_base": mb, "lines": lines, "files": files}
+
+
+def cmd_size(proj, a):
+    res = git_size(a.path or os.getcwd(), a.base)
+    lim = proj.pull_requests
+    over = []
+    if res["lines"] > lim["max_lines"]:
+        over.append(f"{res['lines']} lines > {lim['max_lines']}")
+    if res["files"] > lim["max_files"]:
+        over.append(f"{res['files']} files > {lim['max_files']}")
+    out({**res, "max_lines": lim["max_lines"], "max_files": lim["max_files"],
+         "within_limits": not over, "over": over})
+
+
+def cmd_pr_config(proj, a):
+    cur = dict(proj.config.get("pull_requests") or {})
+    if a.stack is not None:
+        cur["stack"] = bool(yes(a.stack))
+    for k, v in (("max_lines", a.max_lines), ("max_files", a.max_files)):
+        if v is not None:
+            if v < 1:
+                fail(f"{k} must be at least 1")
+            cur[k] = v
+    if cur != (proj.config.get("pull_requests") or {}):
+        proj.config["pull_requests"] = cur
+        proj.save_config()
+    out(proj.pull_requests)
+
+
+def cmd_bind(proj, a):
+    load(proj, a.id)
+    sid = session_id(a.session)
+    if not sid:
+        fail("no session id: pass --session")
+    proj.bind(sid, a.id)
+    out({"ok": True, "session": sid, "id": a.id})
+
+
+def cmd_which(proj, a):
+    out({"id": proj.bound(session_id(a.session), a.cwd or os.getcwd())})
+
+
+HOOK_LIMIT = 2500  # characters per section in the hook's block
+
+
+def clip(text: str, path: str) -> str:
+    text = text.strip()
+    return text if len(text) <= HOOK_LIMIT else text[:HOOK_LIMIT].rstrip() + f"\n… (the rest in {path})"
+
+
+def guard_block(proj: Project, item: Item) -> str:
+    conn = proj.connector
+    path = str(proj.find(item.id)[1])
+    cl = checklist_of(item)
+    req = item.sections.get("Requirements", "").strip()
+    std = item.sections.get("Standards", "").strip()
+    lines = [f"sprint: this session works on {item.id} — {item.title} (checklist: {cl.summary()}; file {path})."]
+    lines += ["", "Requirements — top priority in every step (coding, tests, reviews). Anything that goes "
+              "against them or isn't one of them: add it as a ⚠️ checklist entry and ask before building it.",
+              clip(req, path) if req else f"(none written yet: checklist 1.2 — write them, in the file and in {conn.label})"]
+    lines += ["", "Standards — PR policy, company policies, code standards; apply them all the time.",
+              clip(std, path) if std else "(none written yet: checklist 1.3)"]
+    pr = proj.pull_requests
+    if pr["stack"]:
+        lines += ["", f"Pull requests: one stacked PR per phase (each on the previous phase's branch), "
+                  f"one thing each, about {pr['max_lines']} lines and {pr['max_files']} files at most; "
+                  "each phase gets automated tests, code review, security review and comment cleanup "
+                  "before its PR."]
+    else:
+        lines += ["", "Pull requests: each phase gets automated tests, code review, security review and "
+                  "comment cleanup before its PR."]
+    lines += ["Findings inside a phase go into that phase; findings from the global Testing (section 4) "
+              "go into a phase called Testing (`check finding`). Browser / manual tests run only on the "
+              "person's go."]
+    if cl.phase_line():
+        lines += [f"Phases: {cl.phase_line()}"]
+    flagged = cl.flagged()
+    if flagged:
+        lines += ["", "Open ⚠️ checklist entries (deal with these first):"]
+        lines += [f"- {e.key} {e.text}" for e in flagged]
+    cli = f'python3 "{Path(__file__).resolve()}" -C "{proj.root}"'
+    lines += ["", "Checklist: every finding, failed run, review comment and decision that creates work goes "
+              f"on it right away, without asking (`{cli} check add {item.id} <section or entry> \"<text>\"`); "
+              "tick an entry only once verified."]
+    return "\n".join(lines)
+
+
+def cmd_hook(_, a):
+    """Never fails the prompt: any problem → no output."""
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+        cwd = data.get("cwd") or os.getcwd()
+        proj = Project.load(a.C or cwd)
+        item_id = proj.bound(data.get("session_id"), cwd)
+        item = proj.find_item(item_id) if item_id else None
+        if not item or item.status in CLOSED:
+            return
+        event = data.get("hook_event_name") or "UserPromptSubmit"
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event,
+                                                 "additionalContext": guard_block(proj, item)}},
+                         ensure_ascii=False))
+    except Exception:  # noqa: BLE001 — a hook must never break the session
+        return
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -388,14 +641,28 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("carry"); s.add_argument("id")
     s = sub.add_parser("show"); s.add_argument("id")
     s = sub.add_parser("set"); s.add_argument("id"); s.add_argument("--field", action="append", required=True)
+    s.add_argument("--force", action="store_true")
     s = sub.add_parser("log"); s.add_argument("id"); s.add_argument("text", nargs="+")
     s.add_argument("--stopped"); s.add_argument("--next"); s.add_argument("--status")
+    s.add_argument("--force", action="store_true")
     s = sub.add_parser("decide"); s.add_argument("id"); s.add_argument("text", nargs="+")
     sub.add_parser("status")
     s = sub.add_parser("sessions"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("worktree"); s.add_argument("id"); s.add_argument("--repo", required=True)
     s.add_argument("--slug")
     sub.add_parser("render")
+    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen", "edit"])
+    s.add_argument("id"); s.add_argument("args", nargs="*")
+    s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
+    s = sub.add_parser("checklist"); s.add_argument("id", nargs="?")
+    s.add_argument("--all", action="store_true"); s.add_argument("--json", action="store_true")
+    s.add_argument("--session"); s.add_argument("--cwd")
+    s = sub.add_parser("bind"); s.add_argument("id"); s.add_argument("--session")
+    s = sub.add_parser("which"); s.add_argument("--session"); s.add_argument("--cwd")
+    sub.add_parser("hook")
+    s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
+    s = sub.add_parser("pr-config"); s.add_argument("--stack")
+    s.add_argument("--max-lines", type=int); s.add_argument("--max-files", type=int)
     return p
 
 
@@ -405,12 +672,14 @@ COMMANDS = {
     "question": cmd_question, "add": cmd_add, "update": cmd_update, "carry": cmd_carry, "show": cmd_show,
     "set": cmd_set, "log": cmd_log, "decide": cmd_decide, "status": cmd_status,
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
+    "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
+    "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config,
 }
 
 
 def main(argv=None) -> None:
     a = build_parser().parse_args(argv)
-    if a.cmd in ("connectors", "init"):
+    if a.cmd in ("connectors", "init", "hook"):
         return COMMANDS[a.cmd](None, a)
     try:
         proj = Project.load(a.C)
