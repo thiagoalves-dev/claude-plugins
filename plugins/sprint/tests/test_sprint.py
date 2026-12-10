@@ -96,8 +96,8 @@ class ChecklistModel(unittest.TestCase):
     def test_defaults_and_numbering(self):
         cl = self.seeded()
         self.assertEqual([e.key for e in cl.entries],
-                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "4.1001", "4.1002", "4.1003",
-                          "4.1004", "5.1000", "5.1001"])
+                         ["1.1", "1.2", "1.3", "2.1000", "2.1001", "4.1000", "4.1001", "4.1002",
+                          "4.1003", "4.1004", "5.1000", "5.1001", "5.1002"])
         self.assertEqual(cl.add("5", "Tell Sam").key, "5.1")  # before the pinned defaults
         self.assertEqual(cl.add("1", "Read the design").key, "1.4")
         self.assertEqual(cl.add("1.3", "Where is the PR policy?", flag=True).key, "1.3.1")
@@ -141,19 +141,36 @@ class ChecklistModel(unittest.TestCase):
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
-        self.assertEqual(cl.progress(), {"total": 13, "done": 4, "open": 9, "percent": 31})
-        self.assertEqual(cl.summary(), "13 items · 4 done · 9 left · 31%")
-        self.assertEqual(len(cl.view(everything=True)), 13)
+        self.assertEqual(cl.progress(), {"total": 15, "done": 4, "open": 11, "percent": 27})
+        self.assertEqual(cl.summary(), "15 items · 4 done · 11 left · 27%")
+        self.assertEqual(len(cl.view(everything=True)), 15)
         cl.reopen("3.1")
         self.assertIn("3.1", [e.key for e in cl.open()])
         self.assertEqual(Checklist().summary(), "—")
 
 
 class Phases(unittest.TestCase):
-    def seeded(self):
+    def seeded(self, approve=True):
         cl = Checklist()
         cl.seed("ticket", "Jira")
+        if approve:
+            cl.close("2.1000", approval=True)
         return cl
+
+    def test_plan_approval_gate(self):
+        cl = self.seeded(approve=False)
+        with self.assertRaisesRegex(ChecklistError, "approve"):
+            cl.add_phase("Data model")
+        with self.assertRaisesRegex(ChecklistError, "/sprint:approve"):
+            cl.close("2.1000")
+        cl.close("2.1000", approval=True)
+        self.assertEqual(cl.add_phase("Data model", "api")[0].text, "Phase 1 (api): Data model")
+        self.assertEqual(Checklist.phase_info(cl.get("3.1")), (1, "api", "Data model"))
+        e, created = cl.add_testing_finding("Fix the date", "4.1003", "web")
+        self.assertEqual((cl.get("3.2").text, created), ("Phase 2 (web): Testing", True))
+        self.assertFalse(cl.add_testing_finding("Fix the time", "4.1003", "web")[1])
+        self.assertTrue(cl.add_testing_finding("Fix the API", "4.1003", "api")[1])  # per repo
+        self.assertEqual(cl.phase_line(), "Phase 1 0/7 · Phase 2 0/9 · Phase 3 0/8")  # fixes count
 
     def test_phase_groups_and_line(self):
         cl = self.seeded()
@@ -414,7 +431,7 @@ class Cli(unittest.TestCase):
         self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
         self.C("check", "done", "PROJ-1", "3.1")
         code, out, _ = self.C("check", "done", "PROJ-1", "4.1000")
-        self.assertEqual(json.loads(out)["summary"], "13 items · 2 done · 11 left · 15%")
+        self.assertEqual(json.loads(out)["summary"], "15 items · 2 done · 13 left · 13%")
         item = json.loads(self.C("show", "PROJ-1")[1])
         self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
         self.assertIn("Checklist: ticked 4.1000", item["sections"]["Log"])
@@ -424,20 +441,20 @@ class Cli(unittest.TestCase):
         self.assertIn("isn't bound", err)
         self.C("bind", "PROJ-1", "--session", "s-1")
         code, out, _ = self.C("checklist", "--session", "s-1")
-        self.assertIn("PROJ-1 — Fix the login timeout: 13 items · 2 done · 11 left · 15%", out)
+        self.assertIn("PROJ-1 — Fix the login timeout: 15 items · 2 done · 13 left · 13%", out)
         lines = [l for l in out.splitlines() if l.startswith("| 1")]
         self.assertTrue(lines[0].startswith("| 1.1.1 | ⚠️ Design file missing"))
         self.assertNotIn("| 4.1000 |", out)
         self.assertIn("| 4.1000 |", self.C("checklist", "PROJ-1", "--all")[1])
         # counts and flags in the generated views
         self.C("set", "PROJ-1", "--field", "Local status=In progress")
-        self.assertIn("| 2/13 · 15% · ⚠️ 1 |", self.C("sessions")[1])
+        self.assertIn("| 2/15 · 13% · ⚠️ 1 |", self.C("sessions")[1])
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
-        self.assertIn("- Checklist: 13 items · 2 done · 11 left · 15%", status)
+        self.assertIn("- Checklist: 15 items · 2 done · 13 left · 13%", status)
         self.assertIn("1.1.1 — ⚠️ Design file missing", status)
         index = (Path(self.root) / "sprints/INDEX.md").read_text()
         self.assertIn("| 2026-12-02 | [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) "
-                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/13 · 15% |", index)
+                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/15 · 13% |", index)
 
     def hook(self, payload):
         buf = io.StringIO()
@@ -467,6 +484,7 @@ class Cli(unittest.TestCase):
         self.assertIn("one stacked PR per phase", ctx)
         self.assertIn("about 400 lines and 15 files", ctx)
         self.assertIn("only on the person's go", ctx)
+        self.assertIn("The plan is NOT approved", ctx)
         # an unbound session inside the item's worktree gets it too
         wt = Path(self.root) / "wt"
         wt.mkdir()
@@ -487,12 +505,19 @@ class Cli(unittest.TestCase):
         self.C("set", "PROJ-9", "--field", "Local status=In progress")
         self.assertIn("| — | ", self.C("sessions")[1])
         code, out, _ = self.C("check", "seed", "PROJ-9")
-        self.assertEqual(json.loads(out)["progress"]["total"], 11)
+        self.assertEqual(json.loads(out)["progress"]["total"], 13)
         self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
 
     def test_phase_and_pr_config_cli(self):
         self.setup_sprint()
         self.C("add", "PROJ-1", "--title", "t")
+        code, _, err = self.C("check", "phase", "PROJ-1", "Data", "model")
+        self.assertEqual(code, 1)
+        self.assertIn("approve", err)
+        self.assertEqual(self.C("check", "done", "PROJ-1", "2.1000")[0], 1)
+        code, out, err = self.C("approve", "PROJ-1", "--note", "two phases")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Plan approved by the person", json.loads(self.C("show", "PROJ-1")[1])["sections"]["Decisions"])
         code, out, err = self.C("check", "phase", "PROJ-1", "Data", "model")
         self.assertEqual(code, 0, err)
         self.assertEqual(len(json.loads(out)["steps"]), 10)
@@ -533,6 +558,66 @@ class Cli(unittest.TestCase):
         self.assertEqual((r["lines"], r["files"], r["within_limits"]), (4, 2, False))
         self.assertEqual(r["over"], ["4 lines > 3"])
         self.assertEqual(self.C("size", "--base", "nope", "--path", str(repo))[0], 1)
+
+    def git_repo(self, name, branch="main"):
+        import subprocess
+        repo = Path(self.root) / name
+        repo.mkdir()
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+        g("init", "-q", "-b", branch)
+        g("config", "user.email", "sam@example.com")
+        g("config", "user.name", "Sam")
+        (repo / "a.txt").write_text("one\n")
+        g("add", "."); g("commit", "-qm", "base")
+        return repo, g
+
+    def test_repos_fresh_env_and_cleanup_flag(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "Fix the login timeout")
+        code, out, err = self.C("repo", "add", "PROJ-1", "--repo", "api", "--base", "main", "--slug", "login")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.C("repo", "add", "PROJ-1", "--repo", "web")[0], 1)  # --base required
+        code, out, _ = self.C("repo", "add", "PROJ-1", "--repo", "web", "--base", "develop")
+        rows = json.loads(out)["repos"]
+        self.assertEqual([(r["repo"], r["worktree"], r["branch"], r["base"]) for r in rows],
+                         [("api", "/w/api-PROJ-1", "PROJ-1/login", "main"),
+                          ("web", "/w/web-PROJ-1", "PROJ-1/login", "develop")])  # one branch name
+        item = json.loads(self.C("show", "PROJ-1")[1])
+        self.assertIn("| web | /w/web-PROJ-1 | PROJ-1/login | develop |", item["sections"]["Repos"])
+        self.assertEqual(item["fields"]["Repo"], "api")
+        # a real worktree: freshness against its base
+        repo, g = self.git_repo("apirepo")
+        g("checkout", "-qb", "work")
+        g("checkout", "-q", "main")
+        (repo / "a.txt").write_text("two\n"); g("commit", "-qam", "upstream 1")
+        (repo / "a.txt").write_text("three\n"); g("commit", "-qam", "upstream 2")
+        g("checkout", "-q", "work")
+        self.C("repo", "add", "PROJ-1", "--repo", "api", "--base", "main", "--worktree", str(repo))
+        code, out, err = self.C("fresh", "PROJ-1", "--repo", "api", "--against", "main", "--no-fetch")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((json.loads(out)[0]["behind"], json.loads(out)[0]["ahead"]), (2, 0))
+        self.assertEqual(json.loads(self.C("fresh", "PROJ-1", "--repo", "web")[1])[0]["error"], "no worktree")
+        # environments
+        cfg = json.loads((Path(self.root) / ".sprint.json").read_text())
+        cfg["environments"] = {"api": {"setup": ["make up {id} {branch}"], "teardown": "make down {id}"},
+                               "web": {"setup": ["npm ci --prefix {worktree} {nope}"]}}
+        (Path(self.root) / ".sprint.json").write_text(json.dumps(cfg))
+        code, out, _ = self.C("env", "PROJ-1", "teardown", "--repo", "api")
+        self.assertEqual(json.loads(out), [{"repo": "api", "commands": ["make down PROJ-1"]}])
+        self.assertIn("make up PROJ-1 PROJ-1/login", self.C("env", "PROJ-1", "setup", "--repo", "api")[1])
+        code, _, err = self.C("env", "PROJ-1", "setup", "--repo", "web")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown placeholder", err)
+        # merged with a worktree still on disk: flagged
+        self.C("set", "PROJ-1", "--field", "Local status=In review")
+        r = json.loads(self.C("update", "PROJ-1", "--merged", "yes")[1])
+        self.assertIn("Every PR merged", r["changes"])
+        self.assertIn("🧹 clean up", self.C("sessions")[1])
+        status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
+        self.assertIn("PRs merged on 2026-12-02; worktree still there (api): clean up (5.1002)", status)
+        self.assertIn("- Worktree: web → /w/web-PROJ-1", status)
+        self.C("repo", "drop", "PROJ-1", "--repo", "api")
+        self.assertNotIn("clean up", self.C("sessions")[1])
 
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")

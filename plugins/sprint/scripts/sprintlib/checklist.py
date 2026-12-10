@@ -33,6 +33,7 @@ OPEN, DONE, NA = " ", "x", "-"
 FLAG = "⚠️"
 
 _LINE = re.compile(r"^\s*- \[([ xX-])\] (\d+(?:\.\d+)+) (.*)$")
+_PHASE = re.compile(r"^Phase (\d+)(?: \(([^)]+)\))?: (.*)$")
 _FROM = re.compile(r"\(from (\d+(?:\.\d+)+)\)\s*$")
 
 
@@ -92,6 +93,7 @@ def defaults(noun: str, tool: str) -> List[Entry]:
         ("1.2", f"Write down the requirements, in this file and in {tool}"),
         ("1.3", "Read the PR policy, company policies and code standards"),
         ("2.1000", "Plan split into phases (one thing each, within the PR size limits) and approved by the person"),
+        ("2.1001", "Worktrees created (one per repo in the plan) and their local environments set up"),
         ("4.1000", "Final code review of the whole change"),
         ("4.1001", "Final security review of the whole change"),
         ("4.1002", "Final unneeded-comment cleanup"),
@@ -99,6 +101,8 @@ def defaults(noun: str, tool: str) -> List[Entry]:
         ("4.1004", "Browser / manual tests, run only on the person's go"),
         ("5.1000", "Requirements reviewed: what was built meets every one"),
         ("5.1001", f"{tool} status moved"),
+        ("5.1002", "After the last PR merges: worktrees, branches and local environments removed "
+                   "(on the person's go)"),
     ]
     return [Entry(parse_id(i), OPEN, t) for i, t in rows]
 
@@ -114,6 +118,7 @@ PHASE_STEPS = [  # (group, its steps): 3.N.1 Building, 3.N.2 Testing, 3.N.3 Clos
                  "PR review comments resolved"]),
 ]
 TESTING_PHASE = "Testing"
+APPROVAL = "2.1000"  # ticked only by `approve` (the person's /sprint:approve)
 MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a  # the phase that takes the global Testing findings
 
 
@@ -178,7 +183,7 @@ class Checklist:
         for ph in self.phases():
             kids = self.leaves(ph)
             done = sum(1 for k in kids if k.closed)
-            n = ph.text[len(PHASE):].split(":", 1)[0].strip()
+            n = self.phase_info(ph)[0]
             parts.append(f"Phase {n} ✅" if ph.closed else f"Phase {n} {done}/{len(kids)}")
         return " · ".join(parts)
 
@@ -237,40 +242,58 @@ class Checklist:
         self.entries = sorted(self.entries + [entry], key=lambda e: e.id)
         return entry
 
-    def add_phase(self, title: str) -> List[Entry]:
+    def add_phase(self, title: str, repo: str = "") -> List[Entry]:
         """Phase N in Phases: Building, Testing and Closing groups with their fixed steps."""
         title = " ".join(title.split())
         if not title:
             raise ChecklistError("a phase needs a title")
+        if not self.approved():
+            raise ChecklistError("the plan isn't approved yet: phases are created after /sprint:approve")
         n = len(self.phases()) + 1
-        head = self.add("3", f"{PHASE}{n}: {title}")
+        head = self.add("3", f"{PHASE}{n}" + (f" ({repo})" if repo else "") + f": {title}")
         made = [head]
         for group, steps in PHASE_STEPS:
             g = self.add(head.key, group)
             made += [g] + [self.add(g.key, step) for step in steps]
         return made
 
-    def testing_phase(self) -> Optional[Entry]:
-        """The open phase titled Testing, if any."""
+    @staticmethod
+    def phase_info(entry: Entry) -> Tuple[int, str, str]:
+        """(number, repo or '', title) of a phase entry."""
+        m = _PHASE.match(entry.text)
+        return (int(m.group(1)), m.group(2) or "", m.group(3).strip()) if m else (0, "", entry.text)
+
+    def testing_phase(self, repo: str = "") -> Optional[Entry]:
+        """The open phase titled Testing for that repo, if any."""
         for ph in reversed(self.phases()):
-            if not ph.closed and ph.text.split(":", 1)[-1].strip() == TESTING_PHASE:
+            _, r, title = self.phase_info(ph)
+            if not ph.closed and title == TESTING_PHASE and r == repo:
                 return ph
         return None
 
-    def add_testing_finding(self, text: str, source: str) -> Tuple[Entry, bool]:
+    def add_testing_finding(self, text: str, source: str, repo: str = "") -> Tuple[Entry, bool]:
         """A finding from the global Testing (section 4): a fix in the Building of the open Testing
-        phase, created when there is none. Returns (entry, phase created)."""
+        phase of that repo, created when there is none. Returns (entry, phase created)."""
         if parse_id(source)[0] != 4:
             raise ChecklistError("testing findings come from a section 4 entry (e.g. 4.1001)")
-        ph = self.testing_phase()
+        ph = self.testing_phase(repo)
         created = ph is None
         if created:
-            ph = self.add_phase(TESTING_PHASE)[0]
+            ph = self.add_phase(TESTING_PHASE, repo)[0]
         building = fmt_id(ph.id + (1,))
         return self.add(building, text, source=source), created
 
-    def close(self, key: str, na: bool = False) -> Entry:
+    def approved(self) -> bool:
+        try:
+            return self.get(APPROVAL).closed
+        except ChecklistError:
+            return True  # no default plan entry (an older or hand-made checklist): don't block
+
+    def close(self, key: str, na: bool = False, approval: bool = False) -> Entry:
         e = self.get(key)
+        if e.key == APPROVAL and not approval:
+            raise ChecklistError(f"{APPROVAL} is ticked only when the person approves the plan "
+                                 "(/sprint:approve)")
         if na and MANDATORY.match(e.text):
             raise ChecklistError(f"{key} ({e.text}) is mandatory: it can't be marked n/a")
         if not na:

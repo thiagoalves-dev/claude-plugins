@@ -36,6 +36,10 @@ configured, with which settings, and whether its session connector answers (chec
    `gh auth login` (the person runs it); every phase's PR is opened with it. Ask for the PR settings
    too (defaults: stacked PRs, about 400 lines and 15 files per PR; the project's or company's own
    rules win) and save them with `SPRINT pr-config --stack yes|no --max-lines N --max-files N`.
+   Then the local environments: for each work repo whose docs describe a setup (containers, a
+   database, installs, a dev server), propose its `setup` and `teardown` commands (placeholders
+   `{id}`, `{repo}`, `{worktree}`, `{branch}`, `{base}`) and, on the go, write them under
+   `environments.<repo>` in `.sprint.json`. They can be added later the same way.
 4. `SPRINT init <name> --set key=value … [--dir …] [--repos …] [--worktree …] [--branch …]`.
    Re-running it switches tools or changes settings; existing item files are kept.
 5. **Test read and seed:** run [sync](../../references/sync.md). It creates the current sprint

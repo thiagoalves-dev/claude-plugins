@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 — 2026-12-10
+
+- **`/sprint:approve`** — only the person runs it (`disable-model-invocation`). It ticks 2.1000
+  (`sprint.py approve`, the only way), creates the phases, then the worktrees. Before it, phases
+  can't be created and the hook tells the agent not to build.
+- **`/sprint:start` stops at the plan**: no worktree before approval. The plan's phases name their
+  repo (`check phase … --repo`); stacking is per repo.
+- **One worktree per repo**: `## Repos` in the item file (`sprint.py repo add|list|drop`), all on the
+  item's branch, each from a fresh base. New default 2.1001: worktrees created and environments set
+  up.
+- **Local environments** per repo in `.sprint.json` `environments` (`setup` / `teardown`, with
+  `{id}`, `{repo}`, `{worktree}`, `{branch}`, `{base}`); `sprint.py env` prints them filled.
+- **Freshness**: `sprint.py fresh` reports how far each worktree is behind its base; run before each
+  phase's tests and PR, with a rebase entry when behind.
+- **Cleanup is the last entry** (5.1002): after the last PR merges, on the person's go, teardown,
+  worktree and branch removed once clean and pushed. Sync records merges (`update --merged`);
+  STATUS.md and sessions flag merged items whose worktree still exists.
+
 ## 0.4.0 — 2026-12-10
 
 - **Phases and stacked PRs.** Section 3 is now **Phases**. The plan (2.1000) splits the work into

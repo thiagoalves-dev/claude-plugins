@@ -32,11 +32,19 @@
   check add ID UNDER TEXT [--flag] [--from N]   (options after the text)
                                           new entry under section UNDER (3) or entry UNDER (1.3);
                                           --flag marks it ⚠️, --from ties it to entry N
-  check phase ID TITLE                    Phase N in Phases: 3.N.1 Building, 3.N.2 Testing (tests,
+  check phase ID TITLE [--repo R]         Phase N in Phases: 3.N.1 Building, 3.N.2 Testing (tests,
                                           code review, security review), 3.N.3 Closing (comment
                                           cleanup, size + stacked PR, review comments)
-  check finding ID TEXT --from 4.N        a global Testing finding: a fix in the open "Testing" phase
-                                          (created when there is none)
+  check finding ID TEXT --from 4.N [--repo R]
+                                          a global Testing finding: a fix in the open "Testing" phase
+                                          (of that repo; created when there is none)
+  approve ID [--note TEXT]                the person approved the plan: ticks 2.1000 (the only way)
+  repo add ID --repo R --base B [--slug S] [--worktree P] [--branch N]
+  repo list ID | repo drop ID --repo R    the item's work repos (## Repos): worktree, branch, base
+  fresh ID [--repo R] [--against REF] [--no-fetch]
+                                          commits each worktree is behind its base (or REF)
+  env ID setup|teardown [--repo R]        the project's local-environment commands per repo,
+                                          placeholders filled (runs nothing)
   check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
@@ -68,6 +76,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sprintlib import connectors  # noqa: E402
+from sprintlib import repos as repolib  # noqa: E402
 from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
 from sprintlib.item import CLOSED, EMPTY, FormatError, Item  # noqa: E402
 from sprintlib.project import NoProject, NoSprint, Project, stamp  # noqa: E402
@@ -287,6 +296,12 @@ def cmd_update(proj, a):
             line = f"Assignee: {old} → {new}{by_at}"
             changes.append(line)
             item.append("Log", f"- {stamp()} — {line}.")
+    merged = yes(a.merged)
+    if merged is not None and merged != bool(item.get("Merged")):
+        item.set("Merged", stamp()[:10] if merged else "")
+        line = "Every PR merged" if merged else "PRs no longer all merged"
+        changes.append(line)
+        item.append("Log", f"- {stamp()} — {line}.")
     in_sprint = yes(a.in_sprint)
     before = item.get("Attention")
     flag = attention_for(item, yes(a.mine), in_sprint, a.by or "", a.at or "")
@@ -421,13 +436,13 @@ def cmd_check(proj, a):
         elif a.action == "phase":
             if not a.args:
                 fail("check phase needs a TITLE")
-            made = cl.add_phase(" ".join(a.args))
+            made = cl.add_phase(" ".join(a.args), a.repo or "")
             line = f"Checklist: added {made[0].key} {made[0].text} ({len(made) - 1} steps)"
             res = {"entry": made[0].to_dict(), "steps": [e.to_dict() for e in made[1:]]}
         elif a.action == "finding":
             if not a.args or not a.source:
                 fail("check finding needs --from <section 4 entry> and TEXT")
-            e, created = cl.add_testing_finding(" ".join(a.args), a.source)
+            e, created = cl.add_testing_finding(" ".join(a.args), a.source, a.repo or "")
             line = (f"Checklist: added {e.key} {e.text}"
                     + (" (new Testing phase)" if created else ""))
             res = {"entry": e.to_dict(), "new_phase": created}
@@ -539,6 +554,73 @@ def cmd_pr_config(proj, a):
     out(proj.pull_requests)
 
 
+def cmd_approve(proj, a):
+    item = load(proj, a.id)
+    cl = checklist_of(item)
+    try:
+        e = cl.close("2.1000", approval=True)
+    except ChecklistError as err:
+        fail(str(err))
+    item.sections["Checklist"] = cl.render()
+    text = "Plan approved by the person (/sprint:approve)" + (f": {a.note}" if a.note else "")
+    item.append("Decisions", f"- {stamp()[:10]} — {text}")
+    item.append("Log", f"- {stamp()} — Decision: {text}. Checklist: ticked {e.key}.")
+    save(proj, item)
+    out({"ok": True, "entry": e.to_dict(), "summary": cl.summary()})
+
+
+def cmd_repo(proj, a):
+    item = load(proj, a.id)
+    rows = repolib.parse(item)
+    if a.action == "list":
+        return out([r.to_dict() for r in rows])
+    if not a.repo:
+        fail(f"repo {a.action} needs --repo")
+    if a.action == "drop":
+        if not any(r.repo == a.repo for r in rows):
+            fail(f"{a.id} has no repo {a.repo}")
+        rows = [r for r in rows if r.repo != a.repo]
+        line = f"Repo {a.repo} removed from the item."
+    else:
+        if not a.base:
+            fail("repo add needs --base (the repo's base branch, e.g. main)")
+        plan = proj.worktree_plan(item, a.repo, a.slug or "")
+        same = next((r.branch for r in rows if r.branch), "")  # one branch name across repos
+        new = repolib.Repo(a.repo, a.worktree or plan["worktree"], a.branch or same or plan["branch"], a.base)
+        rows = repolib.upsert(rows, new)
+        line = f"Repo {new.repo}: worktree {new.worktree}, branch {new.branch}, base {new.base}."
+    try:
+        repolib.save(item, rows)
+    except FormatError as e:
+        fail(str(e))
+    item.append("Log", f"- {stamp()} — {line}")
+    save(proj, item)
+    out({"ok": True, "repos": [r.to_dict() for r in rows],
+         "repo_paths": {r.repo: proj.worktree_plan(item, r.repo)["repo_path"] for r in rows}})
+
+
+def cmd_fresh(proj, a):
+    item = load(proj, a.id)
+    rows = [r for r in repolib.parse(item) if not a.repo or r.repo == a.repo]
+    if not rows:
+        fail(f"{a.id} has no repo" + (f" {a.repo}" if a.repo else "") + " (repo add)")
+    out([repolib.freshness(r, a.against or "", fetch=not a.no_fetch) for r in rows])
+
+
+def cmd_env(proj, a):
+    item = load(proj, a.id)
+    rows = [r for r in repolib.parse(item) if not a.repo or r.repo == a.repo]
+    res = []
+    for r in rows:
+        vals = {"id": item.id, "repo": r.repo, "worktree": os.path.expanduser(r.worktree),
+                "branch": r.branch, "base": r.base}
+        try:
+            res.append({"repo": r.repo, "commands": proj.env_commands(r.repo, a.kind, vals)})
+        except ValueError as e:
+            fail(str(e))
+    out(res)
+
+
 def cmd_bind(proj, a):
     load(proj, a.id)
     sid = session_id(a.session)
@@ -572,9 +654,17 @@ def guard_block(proj: Project, item: Item) -> str:
               clip(req, path) if req else f"(none written yet: checklist 1.2 — write them, in the file and in {conn.label})"]
     lines += ["", "Standards — PR policy, company policies, code standards; apply them all the time.",
               clip(std, path) if std else "(none written yet: checklist 1.3)"]
+    if not cl.approved():
+        lines += ["", "The plan is NOT approved: don't build (no worktrees, no code). Show the plan and ask "
+                  "the person to run /sprint:approve; only they can."]
+    rows = repolib.parse(item)
+    if rows:
+        lines += ["", "Repos: " + "; ".join(f"{r.repo} → {r.worktree or '—'} (branch {r.branch or '—'}, "
+                                             f"base {r.base or '—'})" for r in rows)]
     pr = proj.pull_requests
     if pr["stack"]:
-        lines += ["", f"Pull requests: one stacked PR per phase (each on the previous phase's branch), "
+        lines += ["", f"Pull requests: one stacked PR per phase (each on the previous phase's branch in "
+                  "the same repo), "
                   f"one thing each, about {pr['max_lines']} lines and {pr['max_files']} files at most; "
                   "each phase gets automated tests, code review, security review and comment cleanup "
                   "before its PR."]
@@ -636,7 +726,7 @@ def build_parser() -> argparse.ArgumentParser:
     for opt in ("url", "type", "priority", "tool-status", "repo", "summary", "assignee"):
         s.add_argument(f"--{opt}")
     s = sub.add_parser("update"); s.add_argument("id")
-    for opt in ("tool-status", "type", "priority", "assignee", "mine", "in-sprint", "by", "at"):
+    for opt in ("tool-status", "type", "priority", "assignee", "mine", "in-sprint", "by", "at", "merged"):
         s.add_argument(f"--{opt}")
     s = sub.add_parser("carry"); s.add_argument("id")
     s = sub.add_parser("show"); s.add_argument("id")
@@ -654,6 +744,15 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen", "edit"])
     s.add_argument("id"); s.add_argument("args", nargs="*")
     s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
+    s.add_argument("--repo")
+    s = sub.add_parser("approve"); s.add_argument("id"); s.add_argument("--note")
+    s = sub.add_parser("repo"); s.add_argument("action", choices=["add", "list", "drop"]); s.add_argument("id")
+    for opt in ("repo", "base", "slug", "worktree", "branch"):
+        s.add_argument(f"--{opt}")
+    s = sub.add_parser("fresh"); s.add_argument("id"); s.add_argument("--repo"); s.add_argument("--against")
+    s.add_argument("--no-fetch", action="store_true")
+    s = sub.add_parser("env"); s.add_argument("id"); s.add_argument("kind", choices=["setup", "teardown"])
+    s.add_argument("--repo")
     s = sub.add_parser("checklist"); s.add_argument("id", nargs="?")
     s.add_argument("--all", action="store_true"); s.add_argument("--json", action="store_true")
     s.add_argument("--session"); s.add_argument("--cwd")
@@ -674,6 +773,7 @@ COMMANDS = {
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
     "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config,
+    "approve": cmd_approve, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
 }
 
 

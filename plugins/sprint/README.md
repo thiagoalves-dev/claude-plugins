@@ -33,7 +33,8 @@ session, another machine) and pick up exactly where you left off.
 | `/sprint:connect [jira\|linear]` | Picks the tool, checks its session connector and helps connect it, asks for the settings, runs a test read and creates the current sprint folder |
 | `/sprint:status [ID]` | Syncs with the tool and shows this session's item: where it stopped and the next step. Say "let's continue my sprint" after a restart |
 | `/sprint:sessions` | Every item in progress across all sessions, linked to the tool, with a short status each |
-| `/sprint:start <ID>` | Fetches the item by id from the tool, creates its file and checklist, writes down its requirements (in the file and the tool) and the repo's standards, and creates the worktree and branch on your go |
+| `/sprint:start <ID>` | Fetches the item by id from the tool, creates its file and checklist, writes down its requirements (in the file and the tool) and the repos' standards, writes the plan in phases, and stops for your approval |
+| `/sprint:approve [ID]` | **Only you run it** (the agent can't): approves the plan, creates the phases, then one worktree per repo on your go, with each repo's local environment set up |
 | `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): open entries, ⚠️ first; `all` shows every entry |
 
 ## Setup
@@ -56,7 +57,10 @@ the work repo):
   "repos": "~/Coding",
   "worktree": "~/Coding/worktrees/{repo}-{id}",
   "branch": "{id}/{slug}",
-  "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15}
+  "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
+  "environments": {
+    "api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}
+  }
 }
 ```
 
@@ -88,8 +92,9 @@ Unfinished items move to the next sprint's folder with their whole history (`car
   - [ ] 1.3.1 ⚠️ Couldn't find the PR policy: where is it?
 ### 2. Planning
 - [x] 2.1000 Plan split into phases (one thing each, within the PR size limits) and approved by the person
+- [x] 2.1001 Worktrees created (one per repo in the plan) and their local environments set up
 ### 3. Phases
-- [x] 3.1 Phase 1: session timeout setting (PR #41)
+- [x] 3.1 Phase 1 (api): session timeout setting (PR #41)
   - [x] 3.1.1 Building
     - [x] 3.1.1.1 Built
   - [x] 3.1.2 Testing
@@ -100,7 +105,7 @@ Unfinished items move to the next sprint's folder with their whole history (`car
     - [x] 3.1.3.1 Unneeded comments removed, tests run again
     - [x] 3.1.3.2 Size checked against the limits; stacked PR opened
     - [x] 3.1.3.3 PR review comments resolved
-- [ ] 3.2 Phase 2: expired-token response
+- [ ] 3.2 Phase 2 (web): expired-token response
   - [ ] 3.2.1 Building
     - [x] 3.2.1.1 Built
     - [ ] 3.2.1.2 Escape the redirect URL (from 3.2.2.3)
@@ -118,6 +123,7 @@ Unfinished items move to the next sprint's folder with their whole history (`car
 ### 5. Closing
 - [ ] 5.1000 Requirements reviewed: what was built meets every one
 - [ ] 5.1001 Jira status moved
+- [ ] 5.1002 After the last PR merges: worktrees, branches and local environments removed (on the person's go)
 ```
 
 - Defaults that must stay last use 1000+, so new entries (`3.1`, `3.2`…) sort before them. Ids are
@@ -131,4 +137,11 @@ Unfinished items move to the next sprint's folder with their whole history (`car
   findings go into a phase called Testing.
 - `(from 3.2.2.3)` ties a fix to the step that found it: that step can't be ticked while the fix
   is open. Findings inside a phase stay in that phase.
+- **Nothing is built before `/sprint:approve`.** Phases can't be created and 2.1000 can't be ticked
+  any other way. Then one worktree per repo in the plan (`## Repos`), each from a fresh base, with
+  the repo's `environments` setup run. Before each phase's tests and PR, `sprint.py fresh` says how
+  far each worktree is behind and a rebase entry is added.
+- **Cleanup is the very last entry** (5.1002): after every PR merges, on your permission, each
+  repo's teardown, then the worktree and the branch, once they're checked clean and pushed. Sync
+  flags a merged item whose worktree is still on disk.
 - Items from 0.2.0 keep working without a checklist; `sprint.py check seed <ID>` adds one.
