@@ -31,6 +31,9 @@ allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion
      ⚠️ checklist entries;
    - bold first line: the item (link, title) and its status, local and in the tool;
    - where it stopped and the next step, from the file (plus anything found in step 4);
+   - the repos (`SPRINT repo list <ID>`) and how far each worktree is behind its base
+     (`SPRINT fresh <ID>`), one line each; behind → propose the rebase entry;
+   - the plan not approved yet (2.1000 open) → say so and ask the person to run `/sprint:approve`;
    - the checklist as counts only, one line: "150 items · 120 done · 30 left · 80%"
      (`SPRINT checklist <ID> --json` → `summary`); the entries are `/sprint:checklist`'s job;
    - the sprint: `SPRINT sprint` table rows that matter (other open items, order), and open questions;

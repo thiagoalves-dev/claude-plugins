@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+from . import repos
 from .checklist import Checklist
 from .item import ACTIVE, CLOSED, Item
 from .project import INDEX_NAME, Project, stamp
@@ -42,6 +43,15 @@ def checklist(item: Item) -> Checklist:
     return Checklist.parse(item.sections.get("Checklist", ""))
 
 
+def cleanup_flag(item: Item) -> str:
+    """Every PR merged but a worktree is still on disk."""
+    if item.status in CLOSED or not item.get("Merged"):
+        return ""
+    left = [r.repo for r in repos.parse(item) if r.exists()]
+    return f"PRs merged on {item.get('Merged')}; worktree still there ({', '.join(left)}): clean up (5.1002)" \
+        if left else ""
+
+
 def counts(item: Item) -> str:
     """Short open/total cell: '120/150 · 80%'."""
     p = checklist(item).progress()
@@ -60,6 +70,7 @@ def session_rows(proj: Project) -> List[dict]:
             "worktree": it.get("Worktree"), "branch": it.get("Branch"), "pr": it.get("PR"),
             "updated": it.get("Updated"), "last_log": last_log(it), "attention": it.get("Attention"),
             "checklist": checklist(it).progress(), "flagged": [e.key for e in checklist(it).flagged()],
+            "cleanup": cleanup_flag(it),
         })
     rows.sort(key=lambda r: r["updated"], reverse=True)
     return rows
@@ -78,6 +89,8 @@ def sessions_table(proj: Project) -> str:
         done = f"{c['done']}/{c['total']} · {c['percent']}%" if c["total"] else "—"
         if r["flagged"]:
             done += f" · ⚠️ {len(r['flagged'])}"
+        if r["cleanup"]:
+            done += " · 🧹 clean up"
         out.append(f"| {n} | {label} {cell(short(r['title'], 50))} | {r['local_status']} | {done} | "
                    f"{cell(('⚠️ ' + short(r['attention'])) if r['attention'] else short(r['where'] or r['last_log']))} | "
                    f"{cell(short(r['next'], 60))} | "
@@ -102,10 +115,12 @@ def render_status(proj: Project, sprint: Path) -> str:
 
     flagged = [it for it in items if it.get("Attention")]
     entries = [(it, e) for it in items if it.status not in CLOSED for e in checklist(it).flagged()]
-    if flagged or entries:
+    cleanup = [(it, cleanup_flag(it)) for it in items if cleanup_flag(it)]
+    if flagged or entries or cleanup:
         out += ["", "## Needs attention", ""]
         out += [f"- ⚠️ {link(proj, it)} — {it.get('Attention')}" for it in flagged]
         out += [f"- {link(proj, it)} {e.key} — {e.text}" for it, e in entries]
+        out += [f"- ⚠️ {link(proj, it)} — {text}" for it, text in cleanup]
 
     active = [it for it in items if it.status in ACTIVE]
     out += ["", "## Now", ""]
@@ -118,7 +133,8 @@ def render_status(proj: Project, sprint: Path) -> str:
                 f"- Next step: {it.get('Next step') or '—'}",
                 f"- Checklist: {checklist(it).summary()}"
                 + (f" ({checklist(it).phase_line()})" if checklist(it).phase_line() else ""),
-                f"- Worktree: {it.get('Worktree') or '—'}" + (f" (branch `{it.get('Branch')}`)" if it.get("Branch") else ""),
+                *([f"- Worktree: {r.repo} → {r.worktree or '—'}" + (f" (branch `{r.branch}`)" if r.branch else "")
+                   for r in repos.parse(it)] or ["- Worktree: —"]),
                 f"- PR: {it.get('PR') or '—'}", ""]
     if out[-1] == "":
         out.pop()

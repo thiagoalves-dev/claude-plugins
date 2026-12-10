@@ -13,6 +13,7 @@
     ## Requirements      numbered; mirrored in the tool
     ## Standards         PR policy, company policies, code standards (short rules + source)
     ## Plan
+    ## Repos             one row per work repo (worktree, branch, base); written only by sprint.py
     ## Checklist         written only by sprint.py (checklist.py)
     ## Decisions
     ## Log
@@ -34,9 +35,9 @@ MARKER = ("<!-- Managed by the sprint plugin (format v1). Edit the sections free
 FIELDS = [
     "Link", "Type", "Priority", "Assignee", "Tool status", "Local status", "Attention", "Repo",
     "Worktree", "Branch",
-    "PR", "Where it stopped", "Next step", "Started", "Finished", "Updated",
+    "PR", "Merged", "Where it stopped", "Next step", "Started", "Finished", "Updated",
 ]
-SECTIONS = ["Summary", "Requirements", "Standards", "Plan", "Checklist", "Decisions", "Log"]
+SECTIONS = ["Summary", "Requirements", "Standards", "Plan", "Repos", "Checklist", "Decisions", "Log"]
 
 LOCAL_STATUSES = ["Not started", "In progress", "Paused", "In review", "Blocked", "Done", "Dropped"]
 ACTIVE = {"In progress", "Paused", "In review", "Blocked"}

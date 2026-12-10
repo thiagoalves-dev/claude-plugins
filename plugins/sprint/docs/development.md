@@ -13,7 +13,8 @@ scripts/sprint.py              the CLI (argparse); the only writer of item files
 scripts/sprintlib/
   connectors.py                REGISTRY: one Connector per tool (nouns, settings, link template, id pattern)
   item.py                      Item, parse() and render() for item format v1
-  checklist.py                 the Checklist section: ids, defaults, add/close rules, counts
+  checklist.py                 the Checklist section: ids, defaults, add/close rules, approval gate, counts
+  repos.py                     the Repos section (one row per work repo), freshness against the base
   project.py                   .sprint.json, sprint folders, item lookup, session bindings, worktree planning
   status.py                    STATUS.md, INDEX.md and the sessions table
 tests/test_sprint.py           unit tests
@@ -26,6 +27,8 @@ tests/test_sprint.py           unit tests
   writing summaries is the agent's job.
 - **The CLI is the only writer of the field table, the Checklist, STATUS.md and INDEX.md.** The
   agent may edit an item's other sections (Summary, Requirements, Standards, Plan) directly.
+- **The approval is the person's.** `approve` is the only path to tick 2.1000, and
+  `/sprint:approve` has `disable-model-invocation: true`, so the agent can't run the skill.
 - **Size checks are code** (`size`: numstat from the merge base plus untracked files); splitting the
   work into phases is the agent's judgment, approved by the person.
 - **The hook never breaks a session.** `sprint.py hook` prints nothing when there is no project, no

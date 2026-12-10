@@ -9,8 +9,11 @@
       "repos": "~/Coding",                               # where work repos are cloned
       "worktree": "~/Coding/worktrees/{repo}-{id}",      # worktree path per item
       "branch": "{id}/{slug}",                           # default branch name (repo docs win)
-      "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15}
+      "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
                                                          # one stacked PR per phase, size limits
+      "environments": {"api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}}
+                                                         # per-repo local environment commands;
+                                                         # {id} {repo} {worktree} {branch} {base}
     }
 
 Layout under "dir":
@@ -251,14 +254,29 @@ class Project:
             if hit and hit.get("id"):
                 return hit["id"]
         if cwd:
+            from . import repos  # noqa: PLC0415 — repos imports item, not project
             here = Path(cwd).resolve()
             for _, it in self.all_items():
-                wt = it.get("Worktree")
-                if wt:
-                    w = Path(os.path.expanduser(wt)).resolve()
-                    if here == w or w in here.parents:
-                        return it.id
+                for r in repos.parse(it):
+                    if r.worktree:
+                        w = r.path().resolve()
+                        if here == w or w in here.parents:
+                            return it.id
         return None
+
+    def env_commands(self, repo: str, kind: str, values: dict) -> List[str]:
+        """The project's setup or teardown commands for one repo, placeholders filled."""
+        env = (self.config.get("environments") or {}).get(repo) or {}
+        cmds = env.get(kind) or []
+        if isinstance(cmds, str):
+            cmds = [cmds]
+        out = []
+        for c in cmds:
+            try:
+                out.append(c.format(**values))
+            except (KeyError, IndexError) as e:
+                raise ValueError(f"{repo} {kind} command {c!r}: unknown placeholder {e}") from None
+        return out
 
     def worktree_plan(self, item: Item, repo: str, slug: str = "") -> dict:
         slug = slug or slugify(item.title)

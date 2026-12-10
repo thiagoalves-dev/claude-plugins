@@ -13,10 +13,10 @@ Five sections, numeric ids, never renumbered:
 | Section | Defaults (created by `SPRINT add`, or `SPRINT check seed` for an older file) |
 |---|---|
 | 1. Understanding | 1.1 read the item, its attachments and linked artifacts · 1.2 write down the requirements, in the file and the tool · 1.3 read the PR policy, company policies and code standards |
-| 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person |
+| 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person · 2.1001 worktrees created (one per repo in the plan) and their local environments set up |
 | 3. Phases | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
 | 4. Testing (global) | 4.1000 final code review · 4.1001 final security review · 4.1002 final comment cleanup · 4.1003 full build and full test suite on the top of the stack · 4.1004 browser / manual tests, only on the person's go |
-| 5. Closing | 5.1000 requirements reviewed · 5.1001 tool status moved |
+| 5. Closing | 5.1000 requirements reviewed · 5.1001 tool status moved · 5.1002 after the last PR merges: worktrees, branches and local environments removed (always the very last entry) |
 
 - New entries in a section get the next number below 1000 (`3.1`, `3.2`…), so the 1000+ defaults
   stay last. Sub-entries only when needed: `SPRINT check add <ID> 1.3 "<text>"` → `1.3.1`.
@@ -53,6 +53,38 @@ SPRINT check edit <ID> <entry> "<text>"
 - The item can't be set Done while entries are open; `--force` only when the person says to finish
   anyway.
 
+## Approval: nothing is built before it
+
+2.1000 is ticked only by `SPRINT approve`, which only `/sprint:approve` runs, and only the person can
+run that command. Until then: no worktree, branch, environment or code, and phases can't be created
+(the CLI refuses). Show the plan and ask the person to run `/sprint:approve`; never tick it another
+way. After approval, `/sprint:approve` creates the phases, then the worktrees (2.1001).
+
+## Repos and worktrees
+
+- One worktree per repo named in the plan, all on the item's branch, each from a fresh
+  `origin/<base>`, listed in `## Repos` (`SPRINT repo add|list|drop`). Created on the person's go.
+- Each repo's local environment comes from the project's `.sprint.json` `environments`
+  (`SPRINT env <ID> setup|teardown --repo <repo>` prints the commands with `{id}`, `{repo}`,
+  `{worktree}`, `{branch}`, `{base}` filled); without any, from the repo's own setup docs.
+- **Freshness:** before each phase's tests (3.N.2.1) and before its PR (3.N.3.2), run
+  `SPRINT fresh <ID> --repo <repo>` (against `origin/<base>`, or `--against <previous phase branch>`
+  for a stacked phase). Behind → say how many commits and add
+  `SPRINT check add <ID> 3.N.1 "Rebase <repo> on <base> (<n> behind)"` before going on.
+
+## Cleanup: the very last entry (5.1002)
+
+After every PR of the item has merged (sync records it with `update --merged yes`; status flags a
+merged item whose worktree still exists):
+
+1. For each repo: the worktree has no uncommitted changes (`git status --short`) and nothing
+   unpushed (`git log @{u}..`). Anything left → a ⚠️ entry, stop.
+2. Show the full list in one question and wait for the person's permission: each repo's teardown
+   commands (`SPRINT env <ID> teardown`), `git worktree remove <worktree>`, and the local branch
+   (`git branch -d <branch>`; the remote branch only if the merge didn't delete it).
+3. On the go, run them; one sub-entry per repo under 5.1002, ticked when verified gone; then
+   `SPRINT repo drop` each repo and tick 5.1002. The item can be Done after that.
+
 ## Phases: one stacked PR each
 
 Phases live in section 3; Understanding, Planning, the global Testing and Closing are once per
@@ -71,16 +103,17 @@ files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"
   that found it: `SPRINT check add <ID> 3.N.1 "<fix>" --from 3.N.2.3`. A PR review comment:
   `--from 3.N.3.3`. The step can't be ticked until its fixes are done.
 - **Findings from the global Testing (section 4)** go into a phase called **Testing**:
-  `SPRINT check finding <ID> "<fix>" --from 4.1003` adds the fix to the open Testing phase, creating
+  `SPRINT check finding <ID> "<fix>" --from 4.1003 --repo <repo>` adds the fix to the open Testing phase, creating
   it (with its own tests, reviews and stacked PR) when there is none. The section 4 entry stays open
   until its fixes are done, then is run again.
 - **Browser / manual tests (4.1004) run only on the person's go.** Ask first, saying what will be
   tested; then the agent drives what it can (headless browser, API calls) and lists what's left for
   the person as sub-entries (`4.1004.1`…).
 
-- **Branches:** phase 1 uses the item's branch and the repo's base; phase N branches from phase N−1
-  (`<branch>-phase-N` unless the repo's rules name it otherwise) and its PR targets phase N−1's
-  branch (`gh pr create --base <previous branch>`). With `stack: false` every phase's PR targets the
+- **Branches:** each phase names its repo (`check phase … --repo <repo>`). The first phase in a repo
+  uses the item's branch and that repo's base; a later phase in the same repo branches from the
+  previous phase in that repo (`<branch>-phase-N` unless the repo's rules name it otherwise) and its
+  PR targets that branch (`gh pr create --base <previous branch>`). With `stack: false` every phase's PR targets the
   repo's base instead. The PR is opened on the person's go, as every PR.
 - **Size:** `SPRINT size --base <previous branch or origin/<base>> --path <worktree>` before 3.N.3.2.
   Over a limit → a ⚠️ entry under the phase: split it (a new phase) or keep it on the person's say-so.
