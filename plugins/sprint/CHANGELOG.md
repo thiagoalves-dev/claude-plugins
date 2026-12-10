@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-12-10
+
+- **Phases and stacked PRs.** The plan (2.1000) splits the work into phases: one thing each,
+  reviewable and mergeable on its own, within the PR size limits. `sprint.py check phase <ID>
+  "<title>"` adds `3.N Phase N` to Building with fixed steps: built, unneeded comments removed, code
+  review, **security review (mandatory)**, automated tests, size check + stacked PR (on the previous
+  phase's branch, with `gh`), PR review comments resolved. A small item is one phase.
+- **PR settings** in `.sprint.json` (`pull_requests`: `stack`, `max_lines` 400, `max_files` 15),
+  shown and changed with `sprint.py pr-config`, asked at `/sprint:connect`.
+- **`sprint.py size --base <ref>`**: lines and files changed against the limits.
+- Defaults reshaped around phases: 4.1000 full test suite on the top of the stack; Closing is
+  requirements review, every PR open and stacked with comments resolved, tool status. Comment
+  cleanup and reviews moved into each phase.
+- `/sprint:checklist`, STATUS.md and the hook show one line per phase; the hook also states the PR
+  rules. `gh` (signed in) is now required.
+
 ## 0.3.0 — 2026-12-10
 
 - **A living checklist per item.** New items get a `## Checklist` with five sections

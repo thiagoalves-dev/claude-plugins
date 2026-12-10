@@ -13,10 +13,10 @@ Five sections, numeric ids, never renumbered:
 | Section | Defaults (created by `SPRINT add`, or `SPRINT check seed` for an older file) |
 |---|---|
 | 1. Understanding | 1.1 read the item, its attachments and linked artifacts · 1.2 write down the requirements, in the file and the tool · 1.3 read the PR policy, company policies and code standards |
-| 2. Planning | 2.1000 plan approved by the person before building starts |
-| 3. Building | — (fills up with the work and with review findings) |
-| 4. Testing | 4.1000 local code review run, every finding added to Building and fixed · 4.1001 full test suite passes |
-| 5. Closing | 5.1000 requirements reviewed · 5.1001 unneeded comments removed, tests run again · 5.1002 PRs created (if applicable) · 5.1003 tool status moved |
+| 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person |
+| 3. Building | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
+| 4. Testing | 4.1000 full test suite passes on the top of the stack |
+| 5. Closing | 5.1000 requirements reviewed · 5.1001 every phase's PR open and stacked in order, review comments resolved · 5.1002 tool status moved |
 
 - New entries in a section get the next number below 1000 (`3.1`, `3.2`…), so the 1000+ defaults
   stay last. Sub-entries only when needed: `SPRINT check add <ID> 1.3 "<text>"` → `1.3.1`.
@@ -44,13 +44,45 @@ SPRINT check reopen <ID> <entry>
 SPRINT check edit <ID> <entry> "<text>"
 ```
 
-- `--from <entry>` ties a new entry to the one that raised it: review findings from 4.1000 go into
-  Building with `--from 4.1000`; problems found in the requirements review go with `--from 5.1000`.
-  The source entry can't be ticked while any of those is open, so 4.1000 and 5.1000 close only
-  when everything they found is fixed (and 5.1000 is reviewed once more after the fixes).
+- `--from <entry>` ties a new entry to the one that raised it: a code or security review finding in
+  phase 2 goes under the phase with `--from 3.2.3` (or `3.2.4`), a PR review comment with
+  `--from 3.2.7`, a problem found in the requirements review with `--from 5.1000`. The source entry
+  can't be ticked while any of those is open, so a review step closes only when everything it found
+  is fixed (and 5.1000 is reviewed once more after the fixes).
 - An entry is ticked only when it's verified, never because the work was "probably" done.
 - The item can't be set Done while entries are open; `--force` only when the person says to finish
   anyway.
+
+## Phases: one stacked PR each
+
+Phases exist only in Building; every other section is once per item. The plan (2.1000) splits the
+work into phases: each does one thing, can be reviewed and merged on its own, and stays within the
+size limits (`SPRINT pr-config`: about 400 lines changed and 15 files by default). A small item is
+one phase. `SPRINT check phase <ID> "<title>"` adds `3.N Phase N: <title>` with fixed steps:
+
+| Step | Entry |
+|---|---|
+| 3.N.1 | Built |
+| 3.N.2 | Unneeded comments removed |
+| 3.N.3 | Code review run; every finding fixed (findings: `--from 3.N.3`) |
+| 3.N.4 | Security review run; every finding fixed (mandatory, never n/a; findings: `--from 3.N.4`) |
+| 3.N.5 | Automated tests pass |
+| 3.N.6 | Size checked against the limits; stacked PR opened |
+| 3.N.7 | PR review comments resolved (each comment: `--from 3.N.7`) |
+
+- **Branches:** phase 1 uses the item's branch and the repo's base; phase N branches from phase N−1
+  (`<branch>-phase-N` unless the repo's rules name it otherwise) and its PR targets phase N−1's
+  branch (`gh pr create --base <previous branch>`). With `stack: false` every phase's PR targets the
+  repo's base instead. The PR is opened on the person's go, as every PR.
+- **Size:** `SPRINT size --base <previous branch or origin/<base>> --path <worktree>` before 3.N.6.
+  Over a limit → a ⚠️ entry under the phase: split it (a new phase) or keep it on the person's say-so.
+- **The plan changes:** work that doesn't belong in the current phase becomes a new phase, said in
+  one line; a phase never grows past the limits quietly.
+- **Review comments** on any phase's PR go under that phase; when a lower PR changes or merges, the
+  branches above it are rebased (said in the log).
+- Reviews and tests use the repo's own commands and review tools (its CLAUDE.md / AGENTS.md); without
+  any, the agent's code review and security review.
+- **`gh` is required**: the GitHub CLI, signed in (`gh auth status`).
 
 ## Requirements: always first
 
@@ -81,7 +113,7 @@ references and contributing docs). Apply them in every step; a step that would b
 
 ## Viewing
 
-- `/sprint:checklist` — this session's item, open entries (⚠️ first); `/sprint:checklist all` — every
-  entry.
+- `/sprint:checklist` — this session's item, open entries (⚠️ first) and one line per phase;
+  `/sprint:checklist all` — every entry.
 - `/sprint:status` and `/sprint:sessions` show counts only: "150 items · 120 done · 30 left · 80%".
 - `INDEX.md` in the sprints folder lists every item ever, newest first, with its counts.

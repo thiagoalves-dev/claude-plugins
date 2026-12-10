@@ -26,6 +26,8 @@ tests/test_sprint.py           unit tests
   writing summaries is the agent's job.
 - **The CLI is the only writer of the field table, the Checklist, STATUS.md and INDEX.md.** The
   agent may edit an item's other sections (Summary, Requirements, Standards, Plan) directly.
+- **Size checks are code** (`size`: numstat from the merge base plus untracked files); splitting the
+  work into phases is the agent's judgment, approved by the person.
 - **The hook never breaks a session.** `sprint.py hook` prints nothing when there is no project, no
   bound item, the item is closed, or anything fails. A session is bound by `/sprint:start`,
   `/sprint:status` and `/sprint:checklist` (`bind`, with `${CLAUDE_SESSION_ID}`), or by working

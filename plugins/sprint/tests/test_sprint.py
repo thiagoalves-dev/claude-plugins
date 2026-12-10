@@ -96,8 +96,7 @@ class ChecklistModel(unittest.TestCase):
     def test_defaults_and_numbering(self):
         cl = self.seeded()
         self.assertEqual([e.key for e in cl.entries],
-                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "4.1001",
-                          "5.1000", "5.1001", "5.1002", "5.1003"])
+                         ["1.1", "1.2", "1.3", "2.1000", "4.1000", "5.1000", "5.1001", "5.1002"])
         self.assertEqual(cl.add("5", "Tell Sam").key, "5.1")  # before the pinned defaults
         self.assertEqual(cl.add("1", "Read the design").key, "1.4")
         self.assertEqual(cl.add("1.3", "Where is the PR policy?", flag=True).key, "1.3.1")
@@ -123,7 +122,7 @@ class ChecklistModel(unittest.TestCase):
         self.assertIn("### 3. Building\n### 4. Testing", text)  # empty sections keep their heading
         self.assertIn("  - [ ] 1.3.1 ⚠️ Where is the PR policy?", text)
         self.assertIn("- [x] 1.1 Read the ticket", text)
-        self.assertIn("- [-] 5.1002 PRs created", text)
+        self.assertIn("- [-] 5.1002 Jira status moved", text)
         again = Checklist.parse(text)
         self.assertEqual([e.to_dict() for e in again.entries], [e.to_dict() for e in cl.entries])
 
@@ -141,12 +140,37 @@ class ChecklistModel(unittest.TestCase):
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
-        self.assertEqual(cl.progress(), {"total": 12, "done": 4, "open": 8, "percent": 33})
-        self.assertEqual(cl.summary(), "12 items · 4 done · 8 left · 33%")
-        self.assertEqual(len(cl.view(everything=True)), 12)
+        self.assertEqual(cl.progress(), {"total": 10, "done": 4, "open": 6, "percent": 40})
+        self.assertEqual(cl.summary(), "10 items · 4 done · 6 left · 40%")
+        self.assertEqual(len(cl.view(everything=True)), 10)
         cl.reopen("3.1")
         self.assertIn("3.1", [e.key for e in cl.open()])
         self.assertEqual(Checklist().summary(), "—")
+
+
+class Phases(unittest.TestCase):
+    def test_phase_steps_and_line(self):
+        cl = Checklist()
+        cl.seed("ticket", "Jira")
+        made = cl.add_phase("Data model")
+        self.assertEqual([e.key for e in made], ["3.1"] + [f"3.1.{n}" for n in range(1, 8)])
+        self.assertEqual(made[0].text, "Phase 1: Data model")
+        self.assertEqual(made[4].text, "Security review run; every finding fixed")
+        self.assertEqual(cl.add_phase("API")[0].key, "3.2")
+        cl.add("3", "Not a phase")  # a plain Building entry doesn't count as a phase
+        self.assertEqual(cl.add_phase("UI")[0].text, "Phase 3: UI")
+        cl.add("3.1.3", "Rename the index", source="3.1.3")
+        with self.assertRaisesRegex(ChecklistError, "3.1.3.1"):
+            cl.close("3.1.3")
+        for k in ["3.1.1", "3.1.2", "3.1.3.1", "3.1.3", "3.1.4", "3.1.5", "3.1.6", "3.1.7"]:
+            cl.close(k)
+        cl.close("3.1")
+        cl.close("3.2.1")
+        self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/7 · Phase 3 0/7")
+        with self.assertRaisesRegex(ChecklistError, "3.2.2"):
+            cl.close("3.2")
+        again = Checklist.parse(cl.render())
+        self.assertEqual(again.phase_line(), cl.phase_line())
 
 
 class Connectors(unittest.TestCase):
@@ -358,7 +382,7 @@ class Cli(unittest.TestCase):
         self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
         self.C("check", "done", "PROJ-1", "3.1")
         code, out, _ = self.C("check", "done", "PROJ-1", "4.1000")
-        self.assertEqual(json.loads(out)["summary"], "12 items · 2 done · 10 left · 17%")
+        self.assertEqual(json.loads(out)["summary"], "10 items · 2 done · 8 left · 20%")
         item = json.loads(self.C("show", "PROJ-1")[1])
         self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
         self.assertIn("Checklist: ticked 4.1000", item["sections"]["Log"])
@@ -368,20 +392,20 @@ class Cli(unittest.TestCase):
         self.assertIn("isn't bound", err)
         self.C("bind", "PROJ-1", "--session", "s-1")
         code, out, _ = self.C("checklist", "--session", "s-1")
-        self.assertIn("PROJ-1 — Fix the login timeout: 12 items · 2 done · 10 left · 17%", out)
+        self.assertIn("PROJ-1 — Fix the login timeout: 10 items · 2 done · 8 left · 20%", out)
         lines = [l for l in out.splitlines() if l.startswith("| 1")]
         self.assertTrue(lines[0].startswith("| 1.1.1 | ⚠️ Design file missing"))
         self.assertNotIn("| 4.1000 |", out)
         self.assertIn("| 4.1000 |", self.C("checklist", "PROJ-1", "--all")[1])
         # counts and flags in the generated views
         self.C("set", "PROJ-1", "--field", "Local status=In progress")
-        self.assertIn("| 2/12 · 17% · ⚠️ 1 |", self.C("sessions")[1])
+        self.assertIn("| 2/10 · 20% · ⚠️ 1 |", self.C("sessions")[1])
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
-        self.assertIn("- Checklist: 12 items · 2 done · 10 left · 17%", status)
+        self.assertIn("- Checklist: 10 items · 2 done · 8 left · 20%", status)
         self.assertIn("1.1.1 — ⚠️ Design file missing", status)
         index = (Path(self.root) / "sprints/INDEX.md").read_text()
         self.assertIn("| 2026-12-02 | [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) "
-                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/12 · 17% |", index)
+                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/10 · 20% |", index)
 
     def hook(self, payload):
         buf = io.StringIO()
@@ -408,6 +432,8 @@ class Cli(unittest.TestCase):
         self.assertIn("1. Sessions last 30 minutes.", ctx)
         self.assertIn("(none written yet: checklist 1.3)", ctx)
         self.assertIn("3.1 ⚠️ Remember-me checkbox", ctx)
+        self.assertIn("one stacked PR per phase", ctx)
+        self.assertIn("about 400 lines and 15 files", ctx)
         # an unbound session inside the item's worktree gets it too
         wt = Path(self.root) / "wt"
         wt.mkdir()
@@ -428,8 +454,47 @@ class Cli(unittest.TestCase):
         self.C("set", "PROJ-9", "--field", "Local status=In progress")
         self.assertIn("| — | ", self.C("sessions")[1])
         code, out, _ = self.C("check", "seed", "PROJ-9")
-        self.assertEqual(json.loads(out)["progress"]["total"], 10)
+        self.assertEqual(json.loads(out)["progress"]["total"], 8)
         self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
+
+    def test_phase_and_pr_config_cli(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t")
+        code, out, err = self.C("check", "phase", "PROJ-1", "Data", "model")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(json.loads(out)["steps"]), 7)
+        self.C("bind", "PROJ-1", "--session", "s")
+        self.assertIn("Phase 1 0/7", self.C("checklist", "PROJ-1")[1])
+        self.assertEqual(json.loads(self.C("pr-config")[1]),
+                         {"stack": True, "max_lines": 400, "max_files": 15})
+        self.assertEqual(json.loads(self.C("pr-config", "--max-lines", "300", "--stack", "no")[1]),
+                         {"stack": False, "max_lines": 300, "max_files": 15})
+        cfg = json.loads((Path(self.root) / ".sprint.json").read_text())
+        self.assertEqual(cfg["pull_requests"], {"stack": False, "max_lines": 300})
+        self.assertEqual(self.C("pr-config", "--max-files", "0")[0], 1)
+
+    def test_size(self):
+        import subprocess
+        self.setup_sprint()
+        repo = Path(self.root) / "repo"
+        repo.mkdir()
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+        g("init", "-q", "-b", "main")
+        g("config", "user.email", "sam@example.com")
+        g("config", "user.name", "Sam")
+        (repo / "a.txt").write_text("one\n")
+        g("add", "."); g("commit", "-qm", "base")
+        g("checkout", "-qb", "phase-1")
+        (repo / "a.txt").write_text("one\ntwo\nthree\n")
+        g("commit", "-qam", "more")
+        (repo / "b.txt").write_text("x\ny\n")  # untracked counts too
+        self.C("pr-config", "--max-lines", "3")
+        code, out, err = self.C("size", "--base", "main", "--path", str(repo))
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["lines"], r["files"], r["within_limits"]), (4, 2, False))
+        self.assertEqual(r["over"], ["4 lines > 3"])
+        self.assertEqual(self.C("size", "--base", "nope", "--path", str(repo))[0], 1)
 
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")

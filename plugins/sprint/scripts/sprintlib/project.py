@@ -8,7 +8,9 @@
       "dir": "sprints",                                  # sprint folders, relative to the root
       "repos": "~/Coding",                               # where work repos are cloned
       "worktree": "~/Coding/worktrees/{repo}-{id}",      # worktree path per item
-      "branch": "{id}/{slug}"                            # default branch name (repo docs win)
+      "branch": "{id}/{slug}",                           # default branch name (repo docs win)
+      "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15}
+                                                         # one stacked PR per phase, size limits
     }
 
 Layout under "dir":
@@ -45,6 +47,9 @@ DEFAULTS = {
     "worktree": "~/Coding/worktrees/{repo}-{id}",
     "branch": "{id}/{slug}",
 }
+
+
+PR_DEFAULTS = {"stack": True, "max_lines": 400, "max_files": 15}
 
 
 class NoProject(RuntimeError):
@@ -107,6 +112,12 @@ class Project:
         proj = cls(root)
         proj.sprints_dir.mkdir(parents=True, exist_ok=True)
         return proj
+
+    @property
+    def pull_requests(self) -> dict:
+        cfg = dict(PR_DEFAULTS)
+        cfg.update(self.config.get("pull_requests") or {})
+        return cfg
 
     def save_config(self) -> None:
         self.config_path.write_text(json.dumps(self.config, indent=2) + "\n")

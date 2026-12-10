@@ -54,4 +54,10 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
 
 Moving the item's status in the tool (e.g. to In Progress) is a write: offer it, never do it
 without the go. Close with the item, the worktree, the checklist counts and `➡️` the first open
-entry (a ⚠️ one first; otherwise 2.x, the plan).
+entry (a ⚠️ one first; otherwise the plan).
+
+**The plan (2.1000)**, when the work starts: write `## Plan` as phases, each one thing that can be
+reviewed and merged on its own, within the size limits (`SPRINT pr-config`); a small item is one
+phase. Show it and wait for the person's approval; then `SPRINT check phase <ID> "<title>"` for each
+phase, in order, and tick 2.1000. How each phase runs (branches, reviews, size, stacked PR):
+[checklist.md](../../references/checklist.md#phases-one-stacked-pr-each).

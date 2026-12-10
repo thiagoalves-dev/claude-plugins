@@ -15,7 +15,8 @@ allowed-tools: Bash Read
    several → ask which (numbered list). Then `SPRINT bind <ID> --session ${CLAUDE_SESSION_ID}`.
 2. **Pull** the project holding the logs if its rules say to, so other sessions' updates are in.
 3. `SPRINT checklist <ID>` (open entries) or `SPRINT checklist <ID> --all` when the argument is
-   `all`. Print its output exactly: the first line (item and counts) bold, then the table.
+   `all`. Print its output exactly: the first line (item and counts) bold, the phases line when there
+   is one, then the table.
 4. Close with one line: `➡️` the first open entry (a ⚠️ one if any), or `✅` when every entry is
    closed and the item can be finished.
 

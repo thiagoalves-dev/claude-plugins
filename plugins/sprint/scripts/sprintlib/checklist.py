@@ -6,7 +6,10 @@
     ### 2. Planning
     - [ ] 2.1000 Plan approved by the person before building starts
     ### 3. Building
-    - [ ] 3.1 Handle the empty state (from 4.1000)
+    - [ ] 3.1 Phase 1: data model and migrations
+      - [x] 3.1.1 Built
+      - [ ] 3.1.2 Unneeded comments removed
+      ...
     ...
 
 States: `[ ]` open, `[x]` done (verified), `[-]` not applicable (counts as done).
@@ -86,15 +89,26 @@ def defaults(noun: str, tool: str) -> List[Entry]:
         ("1.1", f"Read the {noun}, its attachments and linked artifacts"),
         ("1.2", f"Write down the requirements, in this file and in {tool}"),
         ("1.3", "Read the PR policy, company policies and code standards"),
-        ("2.1000", "Plan approved by the person before building starts"),
-        ("4.1000", "Local code review run; every finding added to Building and fixed"),
-        ("4.1001", "Full test suite passes (the repo's own command)"),
+        ("2.1000", "Plan split into phases (one thing each, within the PR size limits) and approved by the person"),
+        ("4.1000", "Full test suite passes on the top of the stack (the repo's own command)"),
         ("5.1000", "Requirements reviewed: what was built meets every one"),
-        ("5.1001", "Unneeded comments removed, then the tests run again"),
-        ("5.1002", "PRs created (if applicable)"),
-        ("5.1003", f"{tool} status moved"),
+        ("5.1001", "Every phase's PR open and stacked in order, review comments resolved"),
+        ("5.1002", f"{tool} status moved"),
     ]
     return [Entry(parse_id(i), OPEN, t) for i, t in rows]
+
+
+PHASE = "Phase "
+PHASE_STEPS = [
+    "Built",
+    "Unneeded comments removed",
+    "Code review run; every finding fixed",
+    "Security review run; every finding fixed",
+    "Automated tests pass",
+    "Size checked against the limits; stacked PR opened",
+    "PR review comments resolved",
+]
+REVIEW_STEP = len(PHASE_STEPS)  # review comments are added with --from <phase>.<this>
 
 
 class Checklist:
@@ -144,6 +158,19 @@ class Checklist:
         """Open entries that keep `entry` from being ticked: its sub-entries and those raised from it."""
         return [e for e in self.entries if not e.closed and e is not entry
                 and (e in self.children(entry) or e.source == entry.key)]
+
+    def phases(self) -> List[Entry]:
+        return [e for e in self.entries if len(e.id) == 2 and e.id[0] == 3 and e.text.startswith(PHASE)]
+
+    def phase_line(self) -> str:
+        """'Phase 1 ✅ · Phase 2 3/7 · Phase 3 0/7' — '' without phases."""
+        parts = []
+        for ph in self.phases():
+            kids = self.children(ph)
+            done = sum(1 for k in kids if k.closed)
+            n = ph.text[len(PHASE):].split(":", 1)[0].strip()
+            parts.append(f"Phase {n} ✅" if ph.closed else f"Phase {n} {done}/{len(kids)}")
+        return " · ".join(parts)
 
     def open(self) -> List[Entry]:
         return [e for e in self.entries if not e.closed]
@@ -199,6 +226,15 @@ class Checklist:
         entry = Entry(parent + (nxt,), OPEN, text)
         self.entries = sorted(self.entries + [entry], key=lambda e: e.id)
         return entry
+
+    def add_phase(self, title: str) -> List[Entry]:
+        """Phase N in Building, with its fixed steps as sub-entries."""
+        title = " ".join(title.split())
+        if not title:
+            raise ChecklistError("a phase needs a title")
+        n = len(self.phases()) + 1
+        head = self.add("3", f"{PHASE}{n}: {title}")
+        return [head] + [self.add(head.key, step) for step in PHASE_STEPS]
 
     def close(self, key: str, na: bool = False) -> Entry:
         e = self.get(key)

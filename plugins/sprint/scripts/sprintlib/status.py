@@ -116,7 +116,8 @@ def render_status(proj: Project, sprint: Path) -> str:
                 f"- Status: {it.status}" + (f" ({conn.label}: {it.get('Tool status')})" if it.get("Tool status") else ""),
                 f"- Where it stopped: {it.get('Where it stopped') or '—'}",
                 f"- Next step: {it.get('Next step') or '—'}",
-                f"- Checklist: {checklist(it).summary()}",
+                f"- Checklist: {checklist(it).summary()}"
+                + (f" ({checklist(it).phase_line()})" if checklist(it).phase_line() else ""),
                 f"- Worktree: {it.get('Worktree') or '—'}" + (f" (branch `{it.get('Branch')}`)" if it.get("Branch") else ""),
                 f"- PR: {it.get('PR') or '—'}", ""]
     if out[-1] == "":

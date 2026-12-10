@@ -10,8 +10,9 @@ session, another machine) and pick up exactly where you left off.
   feedback and decision there.
 - **A living checklist per item**, in five sections (Understanding, Planning, Building, Testing,
   Closing) with numeric ids (`3.2`, `1.3.1`). It starts with defaults (read the item, write down the
-  requirements, read the PR and code standards, plan approved, local review, full test suite,
-  requirements review, comment cleanup, PRs, tool status) and the agent adds every finding, failed
+  requirements, read the PR and code standards, plan split into phases and approved, full test
+  suite, requirements review, PRs stacked, tool status; each phase adds its own build, comment
+  cleanup, code review, security review, tests, PR and review comments) and the agent adds every finding, failed
   run, review comment and decision that creates work as it happens, without asking. Entries are
   ticked only once verified; an item can't be Done with open entries.
 - **Requirements and standards stay in the context.** A hook adds the item's requirements, its
@@ -37,6 +38,8 @@ session, another machine) and pick up exactly where you left off.
 
 ## Setup
 
+Needs the GitHub CLI (`gh`), signed in: every phase's PR is opened with it.
+
 ```
 /plugin install sprint@thiago
 /sprint:connect jira
@@ -52,7 +55,8 @@ the work repo):
   "dir": "sprints",
   "repos": "~/Coding",
   "worktree": "~/Coding/worktrees/{repo}-{id}",
-  "branch": "{id}/{slug}"
+  "branch": "{id}/{slug}",
+  "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15}
 }
 ```
 
@@ -83,22 +87,36 @@ Unfinished items move to the next sprint's folder with their whole history (`car
 - [x] 1.3 Read the PR policy, company policies and code standards
   - [ ] 1.3.1 ⚠️ Couldn't find the PR policy: where is it?
 ### 2. Planning
-- [x] 2.1000 Plan approved by the person before building starts
+- [x] 2.1000 Plan split into phases (one thing each, within the PR size limits) and approved by the person
 ### 3. Building
-- [x] 3.1 Raise the session timeout to 30 minutes
-- [ ] 3.2 Handle the expired-token response (from 4.1000)
+- [x] 3.1 Phase 1: session timeout setting (PR #41)
+  - [x] 3.1.1 Built
+  - [x] 3.1.2 Unneeded comments removed
+  - [x] 3.1.3 Code review run; every finding fixed
+  - [x] 3.1.4 Security review run; every finding fixed
+  - [x] 3.1.5 Automated tests pass
+  - [x] 3.1.6 Size checked against the limits; stacked PR opened
+  - [x] 3.1.7 PR review comments resolved
+- [ ] 3.2 Phase 2: expired-token response
+  - [x] 3.2.1 Built
+  - [ ] 3.2.2 Unneeded comments removed
+  - [ ] 3.2.3 Code review run; every finding fixed
+    - [ ] 3.2.3.1 Handle the empty refresh token (from 3.2.3)
+  - …
 ### 4. Testing
-- [ ] 4.1000 Local code review run; every finding added to Building and fixed
-- [ ] 4.1001 Full test suite passes (the repo's own command)
+- [ ] 4.1000 Full test suite passes on the top of the stack (the repo's own command)
 ### 5. Closing
 - [ ] 5.1000 Requirements reviewed: what was built meets every one
-- [ ] 5.1001 Unneeded comments removed, then the tests run again
-- [ ] 5.1002 PRs created (if applicable)
-- [ ] 5.1003 Jira status moved
+- [ ] 5.1001 Every phase's PR open and stacked in order, review comments resolved
+- [ ] 5.1002 Jira status moved
 ```
 
 - Defaults that must stay last use 1000+, so new entries (`3.1`, `3.2`…) sort before them. Ids are
   never renumbered. `[-]` is n/a and counts as done.
-- `(from 4.1000)` ties a finding to the entry that raised it: 4.1000 (and 5.1000, the requirements
-  review) can't be ticked while anything they found is open.
+- **Phases** live only in Building: one stacked PR each (on the previous phase's branch), one thing
+  each, within the size limits (about 400 lines and 15 files by default, `sprint.py pr-config`).
+  Every phase gets code review, a mandatory security review and automated tests before its PR.
+  A small item is one phase.
+- `(from 3.2.3)` ties a finding to the entry that raised it: that entry (and 5.1000, the
+  requirements review) can't be ticked while anything it found is open.
 - Items from 0.2.0 keep working without a checklist; `sprint.py check seed <ID>` adds one.

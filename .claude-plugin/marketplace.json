@@ -20,8 +20,8 @@
     {
       "name": "sprint",
       "source": "./plugins/sprint",
-      "version": "0.3.0",
-      "description": "Sprint work from Jira (Linear next): /sprint:connect, /sprint:status, /sprint:sessions, /sprint:start, /sprint:checklist. One Markdown file per ticket or issue with a dated log, requirements, standards and a living checklist; a hook keeps the requirements in context; generated STATUS.md and INDEX.md, so work resumes after a restart and nothing is left behind."
+      "version": "0.4.0",
+      "description": "Sprint work from Jira (Linear next): /sprint:connect, /sprint:status, /sprint:sessions, /sprint:start, /sprint:checklist. One Markdown file per ticket or issue with a dated log, requirements, standards and a living checklist; a hook keeps the requirements in context; phases with one stacked, reviewed PR each; generated STATUS.md and INDEX.md, so work resumes after a restart and nothing is left behind."
     },
     {
       "name": "meeting-notes",

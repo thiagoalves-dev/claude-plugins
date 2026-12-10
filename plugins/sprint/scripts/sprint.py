@@ -32,7 +32,14 @@
   check add ID UNDER TEXT [--flag] [--from N]
                                           new entry under section UNDER (3) or entry UNDER (1.3);
                                           --flag marks it ⚠️, --from ties it to entry N
+  check phase ID TITLE                    Phase N in Building, with its fixed steps (built, comments
+                                          removed, code review, security review, tests, size + PR,
+                                          review comments)
   check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
+  size --base REF [--path DIR]            lines and files changed from REF's merge base to the
+                                          working tree, against the PR size limits
+  pr-config [--stack yes|no] [--max-lines N] [--max-files N]
+                                          show or change the pull-request settings
   checklist [ID] [--all] [--json] [--session S] [--cwd D]
                                           the checklist, open entries only unless --all; with no
                                           ID, the item this session is bound to
@@ -409,6 +416,12 @@ def cmd_check(proj, a):
                 fail("check add needs UNDER and TEXT")
             e = cl.add(a.args[0], " ".join(a.args[1:]), flag=a.flag, source=a.source)
             line, res = f"Checklist: added {e.key} {e.text}", {"entry": e.to_dict()}
+        elif a.action == "phase":
+            if not a.args:
+                fail("check phase needs a TITLE")
+            made = cl.add_phase(" ".join(a.args))
+            line = f"Checklist: added {made[0].key} {made[0].text} ({len(made) - 1} steps)"
+            res = {"entry": made[0].to_dict(), "steps": [e.to_dict() for e in made[1:]]}
         elif a.action in ("done", "na", "reopen"):
             if len(a.args) != 1:
                 fail(f"check {a.action} needs one entry number")
@@ -448,8 +461,11 @@ def cmd_checklist(proj, a):
     rows = cl.view(everything=a.all)
     if a.json:
         return out({"id": item.id, "title": item.title, "progress": cl.progress(),
-                    "summary": cl.summary(), "entries": [e.to_dict() for e in rows]})
+                    "summary": cl.summary(), "phases": cl.phase_line(),
+                    "entries": [e.to_dict() for e in rows]})
     print(f"{item.id} — {item.title}: {cl.summary()}")
+    if cl.phase_line():
+        print(cl.phase_line())
     if not cl:
         print("No checklist yet (`check seed` creates the default one).")
         return
@@ -462,6 +478,56 @@ def cmd_checklist(proj, a):
     mark = {" ": "open", "x": "✅ done", "-": "n/a"}
     for e in rows:
         print(f"| {e.key} | {e.text.replace('|', chr(92) + '|')} | {mark[e.state]} |")
+
+
+def git_size(path: str, base: str) -> dict:
+    import subprocess
+    def git(*args):
+        r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+        if r.returncode:
+            fail(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
+        return r.stdout
+    mb = git("merge-base", base, "HEAD").strip()
+    lines = files = 0
+    for row in git("diff", "--numstat", mb).splitlines():
+        add, rem, _ = row.split("\t", 2)
+        files += 1
+        lines += (int(add) if add.isdigit() else 0) + (int(rem) if rem.isdigit() else 0)
+    untracked = [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if f]
+    for f in untracked:
+        files += 1
+        try:
+            lines += sum(1 for _ in open(Path(path) / f, errors="ignore"))
+        except OSError:
+            pass
+    return {"base": base, "merge_base": mb, "lines": lines, "files": files}
+
+
+def cmd_size(proj, a):
+    res = git_size(a.path or os.getcwd(), a.base)
+    lim = proj.pull_requests
+    over = []
+    if res["lines"] > lim["max_lines"]:
+        over.append(f"{res['lines']} lines > {lim['max_lines']}")
+    if res["files"] > lim["max_files"]:
+        over.append(f"{res['files']} files > {lim['max_files']}")
+    out({**res, "max_lines": lim["max_lines"], "max_files": lim["max_files"],
+         "within_limits": not over, "over": over})
+
+
+def cmd_pr_config(proj, a):
+    cur = dict(proj.config.get("pull_requests") or {})
+    if a.stack is not None:
+        cur["stack"] = bool(yes(a.stack))
+    for k, v in (("max_lines", a.max_lines), ("max_files", a.max_files)):
+        if v is not None:
+            if v < 1:
+                fail(f"{k} must be at least 1")
+            cur[k] = v
+    if cur != (proj.config.get("pull_requests") or {}):
+        proj.config["pull_requests"] = cur
+        proj.save_config()
+    out(proj.pull_requests)
 
 
 def cmd_bind(proj, a):
@@ -497,6 +563,16 @@ def guard_block(proj: Project, item: Item) -> str:
               clip(req, path) if req else f"(none written yet: checklist 1.2 — write them, in the file and in {conn.label})"]
     lines += ["", "Standards — PR policy, company policies, code standards; apply them all the time.",
               clip(std, path) if std else "(none written yet: checklist 1.3)"]
+    pr = proj.pull_requests
+    if pr["stack"]:
+        lines += ["", f"Pull requests: one stacked PR per phase (each on the previous phase's branch), "
+                  f"one thing each, about {pr['max_lines']} lines and {pr['max_files']} files at most; "
+                  "each phase gets code review, security review and automated tests before its PR."]
+    else:
+        lines += ["", "Pull requests: each phase gets code review, security review and automated tests "
+                  "before its PR."]
+    if cl.phase_line():
+        lines += [f"Phases: {cl.phase_line()}"]
     flagged = cl.flagged()
     if flagged:
         lines += ["", "Open ⚠️ checklist entries (deal with these first):"]
@@ -562,7 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("worktree"); s.add_argument("id"); s.add_argument("--repo", required=True)
     s.add_argument("--slug")
     sub.add_parser("render")
-    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "done", "na", "reopen", "edit"])
+    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "done", "na", "reopen", "edit"])
     s.add_argument("id"); s.add_argument("args", nargs="*")
     s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
     s = sub.add_parser("checklist"); s.add_argument("id", nargs="?")
@@ -571,6 +647,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("bind"); s.add_argument("id"); s.add_argument("--session")
     s = sub.add_parser("which"); s.add_argument("--session"); s.add_argument("--cwd")
     sub.add_parser("hook")
+    s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
+    s = sub.add_parser("pr-config"); s.add_argument("--stack")
+    s.add_argument("--max-lines", type=int); s.add_argument("--max-files", type=int)
     return p
 
 
@@ -581,7 +660,7 @@ COMMANDS = {
     "set": cmd_set, "log": cmd_log, "decide": cmd_decide, "status": cmd_status,
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
-    "hook": cmd_hook,
+    "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config,
 }
 
 
