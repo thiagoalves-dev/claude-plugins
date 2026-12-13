@@ -4,8 +4,8 @@
 
 - The Total row counts events on `work_event_calendars` even when `grid_hide` leaves them out of the
   table (e.g. free/busy-only meetings).
-- A work-calendar event that sits inside one of the person's own events (a class, a doctor) is an
-  out-of-office hold: it counts neither in the Total row nor toward the day's hours in `plan`.
+- A work-calendar event that mostly overlaps one of the person's own events (a class, a doctor; at
+  least half of it) is an out-of-office hold: it counts neither in the Total row nor toward the day's hours in `plan`.
 
 ## 0.2.0 — 2026-12-08
 

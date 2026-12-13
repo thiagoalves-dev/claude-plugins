@@ -205,10 +205,12 @@ def merge_spans(spans: List[Tuple[dt.datetime, dt.datetime]]) -> List[Tuple[dt.d
 
 
 def is_out_of_office(a: dt.datetime, b: dt.datetime, spans, work_cals) -> bool:
-    """A work-calendar event that sits inside one of the person's own events (a class, a doctor)
-    is an out-of-office hold, not work time."""
-    return any(x <= a and y >= b for x, y, e in spans
-               if str(e.get("calendar", "")).lower() not in work_cals)
+    """A work-calendar event that mostly overlaps one of the person's own events (a class, a doctor)
+    is an out-of-office hold, not work time: at least half of it falls inside that event."""
+    length = (b - a).total_seconds()
+    return length > 0 and any(
+        (min(b, y) - max(a, x)).total_seconds() >= length / 2 for x, y, e in spans
+        if str(e.get("calendar", "")).lower() not in work_cals)
 
 
 def iso(v: dt.datetime) -> str:
@@ -276,8 +278,8 @@ def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[di
     `grid_groups` entry show as one item, and adjacent pieces of one item join (e.g. "Go to gym" +
     "Gym" = "Gym"). Two different things at once show as "⚠️ A + B" (a conflict). New blocks are in
     bold. The Total row sums, per day, the hours of each `grid_totals` title; events on
-    `work_event_calendars` count toward `block_title` (hidden ones too, unless they sit inside one of
-    the person's own events: an out-of-office hold), and overlaps inside one title count once."""
+    `work_event_calendars` count toward `block_title` (hidden ones too, unless at least half of one falls
+    inside one of the person's own events: an out-of-office hold), and overlaps inside one title count once."""
     zone = tz(cfg)
     hide = {t.lower() for t in cfg.get("grid_hide", [])}
     ren = dict(cfg.get("grid_rename", {}) or {})
