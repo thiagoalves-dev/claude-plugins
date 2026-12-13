@@ -204,6 +204,13 @@ def merge_spans(spans: List[Tuple[dt.datetime, dt.datetime]]) -> List[Tuple[dt.d
     return [(a, b) for a, b in res]
 
 
+def is_out_of_office(a: dt.datetime, b: dt.datetime, spans, work_cals) -> bool:
+    """A work-calendar event that sits inside one of the person's own events (a class, a doctor)
+    is an out-of-office hold, not work time."""
+    return any(x <= a and y >= b for x, y, e in spans
+               if str(e.get("calendar", "")).lower() not in work_cals)
+
+
 def iso(v: dt.datetime) -> str:
     return v.isoformat(timespec="minutes")
 
@@ -225,7 +232,8 @@ def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
         inside = [(max(a, ws), min(b, we), e) for a, b, e in spans if a < we and b > ws]
         taken = merge_spans([(a, b) for a, b, _ in inside])
         counted = merge_spans([(a, b) for a, b, e in inside
-                               if str(e.get("calendar", "")).lower() in work_cals])
+                               if str(e.get("calendar", "")).lower() in work_cals
+                               and not is_out_of_office(a, b, inside, work_cals)])
         work_done = sum(((b - a) for a, b in counted), dt.timedelta())
         gaps, cur = [], ws
         for a, b in taken:
@@ -268,7 +276,8 @@ def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[di
     `grid_groups` entry show as one item, and adjacent pieces of one item join (e.g. "Go to gym" +
     "Gym" = "Gym"). Two different things at once show as "⚠️ A + B" (a conflict). New blocks are in
     bold. The Total row sums, per day, the hours of each `grid_totals` title; events on
-    `work_event_calendars` count toward `block_title`, and overlaps inside one title count once."""
+    `work_event_calendars` count toward `block_title` (hidden ones too, unless they sit inside one of
+    the person's own events: an out-of-office hold), and overlaps inside one title count once."""
     zone = tz(cfg)
     hide = {t.lower() for t in cfg.get("grid_hide", [])}
     ren = dict(cfg.get("grid_rename", {}) or {})
@@ -278,11 +287,21 @@ def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[di
     work_cals = {c.lower() for c in cfg.get("work_event_calendars", [])}
     totals_for = list(cfg.get("grid_totals") or [cfg["block_title"]])
     raw = []   # (start, end, original title, shown label, new, on a work calendar)
+    hidden_work = []   # (start, end) of hidden events on a work calendar: counted, not shown
     for a, b, e in busy(events, zone):
         title = (e.get("summary") or "").strip()
-        if not title or title.lower() in hide:
+        on_work = str(e.get("calendar", "")).lower() in work_cals
+        if not title:
             continue
-        raw.append((a, b, title, ren.get(title, title), False, str(e.get("calendar", "")).lower() in work_cals))
+        if title.lower() in hide:
+            if on_work:  # hidden from the table, still counted in the Total row
+                hidden_work.append((a, b))
+            continue
+        raw.append((a, b, title, ren.get(title, title), False, on_work))
+    all_spans = busy(events, zone)
+    hidden_work = [(a, b) for a, b in hidden_work if not is_out_of_office(a, b, all_spans, work_cals)]
+    raw = [r if not (r[5] and is_out_of_office(r[0], r[1], all_spans, work_cals))
+           else (r[0], r[1], r[2], r[3], r[4], False) for r in raw]
     for bl in blocks or []:
         t = bl.get("title") or cfg["block_title"]
         raw.append((parse_dt(bl["start"], zone), parse_dt(bl["end"], zone), t, ren.get(t, t), True, False))
@@ -329,6 +348,8 @@ def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[di
         for name in totals_for:
             spans = [(a, b) for a, b, t, _, new, wk in raw
                      if a.date() == d and (t == name or (wk and name == cfg["block_title"]))]
+            if name == cfg["block_title"]:
+                spans += [(a, b) for a, b in hidden_work if a.date() == d]
             hrs = sum(((y - x) for x, y in merge_spans(spans)), dt.timedelta()).total_seconds() / 3600
             if hrs:
                 day_tot[ren.get(name, name)] = round(hrs, 2)

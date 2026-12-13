@@ -192,6 +192,23 @@ class GridTest(Base):
         self.assertEqual(lines[7], "| 12:00–13:00 | — | Dentist | — | — | — | — | — |")         # hold hidden
         self.assertTrue(lines[-1].startswith("| **Total** | Office 2 |"))                          # standup inside: once
         self.assertEqual(g["totals"][5], {"date": "2026-12-12", "Client project": 2.0})
+        self.assertEqual(g["totals"][1], {"date": "2026-12-08"})                                   # hold inside Dentist: out of office
+
+    def test_hidden_work_events_count_in_total(self):
+        self.configure(block_title="Office", work_event_calendars=["Job"], grid_hide=["Busy"])
+        events = self.write("events.json", [
+            ev("Busy", "2026-12-07T13:00:00-06:00", "2026-12-07T14:00:00-06:00", "Job"),
+            ev("Busy", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00", "Job"),
+            ev("English class", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00"),
+        ])
+        blocks = self.write("blocks.json", [
+            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:00-06:00", "title": "Office"}])
+        g = self.run_cli("grid", events, "--blocks", blocks)
+        self.assertEqual(g["totals"][0], {"date": "2026-12-07", "Office": 3.0})   # hidden meeting counted
+        self.assertEqual(g["totals"][1], {"date": "2026-12-08"})                  # out-of-office hold not counted
+        self.assertNotIn("Busy", g["markdown"])
+        plan = self.run_cli("plan", events, "--start", "2026-12-07", "--hours", "7", "--workdays", "mon,tue")
+        self.assertEqual([d["work_from_events_h"] for d in plan["days"]], [1.0, 0])
 
     def test_identical_rows_merge(self):
         self.configure()
