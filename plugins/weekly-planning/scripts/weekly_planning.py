@@ -14,12 +14,13 @@ free gaps and work blocks, the overlap check, the to-do list and Trello cards fo
   weeks [--count N]                   the next N weeks to choose from (default 4); week 1 = next week;
                                       on a Monday also this week (n 0)
   week [--start YYYY-MM-DD]           one week: days, workdays and their windows (default: next week)
-  plan EVENTS.json --start D [--hours H] [--workdays mon,tue,…]
+  plan EVENTS.json --start D [--hours H] [--day-hours tue=6,…] [--workdays mon,tue,…]
                                       free gaps per workday and the work blocks that fill the hours
+  map EVENTS.json --start D [--blocks BLOCKS.json] [--hours H] [--day-hours …] [--workdays …]
+                                      the time left once the work blocks are in: free ranges per day
+                                      inside `map_windows`, work hours per workday, all-day events
+                                      (blocks from `plan` unless --blocks is given)
   check BLOCKS.json EVENTS.json       blocks that overlap any event (must be empty before creating)
-  grid EVENTS.json --start D [--blocks BLOCKS.json]
-                                      the week as one Markdown table (days as columns, rows = real
-                                      time ranges, one item per cell, new blocks in bold, a Total row)
   todo --start D                      open to-do items for that week (todo plugin), grouped
   trello --start D                    Trello cards due that week or overdue, on every list
 
@@ -46,7 +47,7 @@ from typing import Dict, List, Optional, Tuple
 CONFIG = ".weekly-planning.json"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DEFAULTS = {
-    "work_hours_per_day": 7,            # pre-selected in /weekly-planning:run, changeable there
+    "work_hours_per_day": 8,            # where every run starts; changed per day in the Shape step
     "workdays": ["mon", "tue", "wed", "thu", "fri"],
     "day_window": {"start": "09:00", "end": "18:00"},
     "day_windows": {},                  # per-day overrides, e.g. {"fri": {"start": "10:00", "end": "19:00"}}
@@ -59,11 +60,8 @@ DEFAULTS = {
     "sources": {"calendar": True, "todo": True, "trello": True},
     "trello": {"credentials": "", "boards": []},
     "instructions": [],                 # the project's own planning instructions, in order
-    "grid_hours": {},                   # optional {"start", "end"} limits for the draft table (`grid`)
-    "grid_groups": [],                  # titles shown as one item, e.g. [{"titles": ["Breakfast", "Reading"], "label": "Breakfast · Reading"}]
-    "grid_hide": [],                    # event titles left out of the table (routine noise)
-    "grid_rename": {},                  # long title -> short label in the table, e.g. {"Client project": "Client"}
-    "grid_totals": [],                  # titles totalled in the Total row (default: block_title)
+    "map_windows": {},                  # where free time is looked for, per day, e.g. {"sat": {"start": "10:00", "end": "14:00"}}; empty = the workdays' windows
+    "min_free_minutes": 15,             # shorter free ranges are left out of the map
 }
 
 
@@ -218,7 +216,7 @@ def iso(v: dt.datetime) -> str:
 
 
 def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
-              workdays: Optional[List[str]] = None) -> dict:
+              workdays: Optional[List[str]] = None, day_hours: Optional[Dict[str, float]] = None) -> dict:
     zone = tz(cfg)
     spans = busy(events, zone)
     work_cals = {c.lower() for c in cfg.get("work_event_calendars", [])}
@@ -229,6 +227,7 @@ def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
         if not row["workday"]:
             continue
         d = dt.date.fromisoformat(row["date"])
+        target = (day_hours or {}).get(row["day"], hours)
         ws = dt.datetime.combine(d, hm(row["window"]["start"]), zone)
         we = dt.datetime.combine(d, hm(row["window"]["end"]), zone)
         inside = [(max(a, ws), min(b, we), e) for a, b, e in spans if a < we and b > ws]
@@ -244,7 +243,7 @@ def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
             cur = max(cur, b)
         if cur < we:
             gaps.append((cur, we))
-        need = max(dt.timedelta(hours=hours) - work_done, dt.timedelta())
+        need = max(dt.timedelta(hours=target) - work_done, dt.timedelta())
         blocks = []
         for a, b in gaps:
             if need < min_block:
@@ -256,112 +255,87 @@ def plan_week(cfg: dict, events: List[dict], start: dt.date, hours: float,
             need -= length
         free = sum(((b - a) for a, b in gaps), dt.timedelta())
         days.append({
-            "date": row["date"], "day": row["day"], "window": row["window"],
+            "date": row["date"], "day": row["day"], "window": row["window"], "hours": target,
             "events": [{"summary": e.get("summary", ""), "calendar": e.get("calendar", ""),
                         "start": iso(a), "end": iso(b)} for a, b, e in inside],
             "work_from_events_h": round(work_done.total_seconds() / 3600, 2),
             "free_h": round(free.total_seconds() / 3600, 2),
             "gaps": [{"start": iso(a), "end": iso(b)} for a, b in gaps],
             "blocks": blocks,
-            "planned_h": round((dt.timedelta(hours=hours) - need).total_seconds() / 3600, 2)
-            if hours else 0,
+            "planned_h": round((dt.timedelta(hours=target) - need).total_seconds() / 3600, 2)
+            if target else 0,
             "short_h": round(need.total_seconds() / 3600, 2) if need >= min_block else 0,
         })
     return {"start": info["start"], "end": info["end"], "hours_per_day": hours,
-            "timezone": str(zone), "days": days}
+            "day_hours": dict(day_hours or {}), "timezone": str(zone), "days": days}
 
 
-def grid(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[dict]] = None) -> dict:
-    """The draft as one Markdown table, one column per day (all 7). Rows are real time ranges: a new
-    row starts only where something starts or ends on some day, consecutive identical rows merge, and
-    rows where nothing is planned on any day are left out. One item per cell: titles in the same
-    `grid_groups` entry show as one item, and adjacent pieces of one item join (e.g. "Go to gym" +
-    "Gym" = "Gym"). Two different things at once show as "⚠️ A + B" (a conflict). New blocks are in
-    bold. The Total row sums, per day, the hours of each `grid_totals` title; events on
-    `work_event_calendars` count toward `block_title` (hidden ones too, unless at least half of one falls
-    inside one of the person's own events: an out-of-office hold), and overlaps inside one title count once."""
+def map_windows(cfg: dict, workdays: List[str]) -> Dict[str, Tuple[str, str]]:
+    mw = cfg.get("map_windows") or {}
+    if mw:
+        return {d: (w["start"], w["end"]) for d, w in mw.items() if d in DAYS}
+    return {d: window(cfg, d) for d in workdays}
+
+
+def week_map(cfg: dict, events: List[dict], start: dt.date, blocks: Optional[List[dict]], hours: float,
+             workdays: Optional[List[str]] = None, day_hours: Optional[Dict[str, float]] = None) -> dict:
+    """The time left in the week once the work blocks are in. For each day with a `map_windows`
+    window: the free ranges (window minus every busy event and every block; ranges shorter than
+    `min_free_minutes` left out) and their hours. Workdays also get the work hours the day reaches
+    (blocks + events on `work_event_calendars` that aren't out-of-office holds) against its target,
+    and `short_h` when the target doesn't fit. All-day events (holidays, birthdays) are listed per day."""
     zone = tz(cfg)
-    hide = {t.lower() for t in cfg.get("grid_hide", [])}
-    ren = dict(cfg.get("grid_rename", {}) or {})
-    for g in cfg.get("grid_groups", []) or []:
-        for t in g.get("titles", []):
-            ren[t] = g.get("label") or " · ".join(g.get("titles", []))
+    workdays = workdays or cfg["workdays"]
+    plan = plan_week(cfg, events, start, hours, workdays, day_hours)
+    if blocks is None:
+        blocks = [b for d in plan["days"] for b in d["blocks"]]
+    spans = busy(events, zone)
     work_cals = {c.lower() for c in cfg.get("work_event_calendars", [])}
-    totals_for = list(cfg.get("grid_totals") or [cfg["block_title"]])
-    raw = []   # (start, end, original title, shown label, new, on a work calendar)
-    hidden_work = []   # (start, end) of hidden events on a work calendar: counted, not shown
-    for a, b, e in busy(events, zone):
-        title = (e.get("summary") or "").strip()
-        on_work = str(e.get("calendar", "")).lower() in work_cals
-        if not title:
-            continue
-        if title.lower() in hide:
-            if on_work:  # hidden from the table, still counted in the Total row
-                hidden_work.append((a, b))
-            continue
-        raw.append((a, b, title, ren.get(title, title), False, on_work))
-    all_spans = busy(events, zone)
-    hidden_work = [(a, b) for a, b in hidden_work if not is_out_of_office(a, b, all_spans, work_cals)]
-    raw = [r if not (r[5] and is_out_of_office(r[0], r[1], all_spans, work_cals))
-           else (r[0], r[1], r[2], r[3], r[4], False) for r in raw]
-    for bl in blocks or []:
-        t = bl.get("title") or cfg["block_title"]
-        raw.append((parse_dt(bl["start"], zone), parse_dt(bl["end"], zone), t, ren.get(t, t), True, False))
-    days = [start + dt.timedelta(days=i) for i in range(7)]
-    # one item per label per day: join pieces that touch or overlap
-    shown = []
-    for d in days:
-        for lab in sorted({r[3] for r in raw if r[0].date() == d}):
-            pieces = sorted((r for r in raw if r[0].date() == d and r[3] == lab), key=lambda r: r[0])
-            cur = None
-            for a, b, _, _, new, _ in pieces:
-                if cur and a <= cur[1]:
-                    cur = [cur[0], max(cur[1], b), lab, cur[3] or new]
-                else:
-                    if cur:
-                        shown.append(tuple(cur))
-                    cur = [a, b, lab, new]
-            if cur:
-                shown.append(tuple(cur))
-    lo, hi = cfg.get("grid_hours", {}).get("start"), cfg.get("grid_hours", {}).get("end")
-    cuts = set()
-    for a, b, _, _ in shown:
-        for x in (a, b):
-            cuts.add(x.time() if x.date() in days and (x.time() != dt.time(0) or x == b and x.date() == a.date()) else dt.time(0))
-    cuts = sorted(c for c in cuts if (not lo or c >= hm(lo)) and (not hi or c <= hm(hi)))
-    rows = []
-    for t0, t1 in zip(cuts, cuts[1:]):
-        cells = []
-        for d in days:
-            a = dt.datetime.combine(d, t0, zone); b = dt.datetime.combine(d, t1, zone)
-            here = [x for x in sorted(shown, key=lambda x: x[0]) if x[0] < b and x[1] > a]
-            fmt = lambda x: f"**{x[2]}**" if x[3] else x[2]
-            cells.append("—" if not here else fmt(here[0]) if len(here) == 1
-                         else "⚠️ " + " + ".join(fmt(x) for x in here))
-        if all(c == "—" for c in cells):
-            continue
-        if rows and rows[-1][2] == cells and rows[-1][1] == t0:
-            rows[-1][1] = t1
-        else:
-            rows.append([t0, t1, cells])
-    total_cells, totals = [], []
-    for d in days:
-        day_tot = {}
-        for name in totals_for:
-            spans = [(a, b) for a, b, t, _, new, wk in raw
-                     if a.date() == d and (t == name or (wk and name == cfg["block_title"]))]
-            if name == cfg["block_title"]:
-                spans += [(a, b) for a, b in hidden_work if a.date() == d]
-            hrs = sum(((y - x) for x, y in merge_spans(spans)), dt.timedelta()).total_seconds() / 3600
-            if hrs:
-                day_tot[ren.get(name, name)] = round(hrs, 2)
-        totals.append({"date": d.isoformat(), **day_tot})
-        total_cells.append(" · ".join(f"{k} {v:g}" for k, v in day_tot.items()) or "—")
-    lines = ["| Time | " + " | ".join(f"{DAYS[d.weekday()].capitalize()} {d.day}" for d in days) + " |",
-             "|" + "---|" * 8]
-    lines += [f"| {a:%H:%M}–{b:%H:%M} | " + " | ".join(c) + " |" for a, b, c in rows]
-    lines.append("| **Total** | " + " | ".join(total_cells) + " |")
-    return {"markdown": "\n".join(lines), "totals": totals}
+    blk = [(parse_dt(b["start"], zone), parse_dt(b["end"], zone)) for b in blocks]
+    min_free = dt.timedelta(minutes=int(cfg.get("min_free_minutes", 15)))
+    wins = map_windows(cfg, workdays)
+    by_day = {d["date"]: d for d in plan["days"]}
+    days, total = [], dt.timedelta()
+    for i in range(7):
+        d = start + dt.timedelta(days=i)
+        name = DAYS[i]
+        row = {"date": d.isoformat(), "day": name,
+               "all_day": [e.get("summary", "") for e in events if e.get("all_day")
+                           and str(e.get("start", ""))[:10] <= d.isoformat() < str(e.get("end", "9999"))[:10]]}
+        if name in wins:
+            ws = dt.datetime.combine(d, hm(wins[name][0]), zone)
+            we = dt.datetime.combine(d, hm(wins[name][1]), zone)
+            taken = merge_spans([(max(a, ws), min(b, we)) for a, b, _ in spans if a < we and b > ws]
+                                + [(max(a, ws), min(b, we)) for a, b in blk if a < we and b > ws])
+            free, cur = [], ws
+            for a, b in taken:
+                if a - cur >= min_free:
+                    free.append((cur, a))
+                cur = max(cur, b)
+            if we - cur >= min_free:
+                free.append((cur, we))
+            free_td = sum(((b - a) for a, b in free), dt.timedelta())
+            total += free_td
+            row.update({"window": {"start": wins[name][0], "end": wins[name][1]},
+                        "free": [{"start": f"{a:%H:%M}", "end": f"{b:%H:%M}",
+                                  "h": round((b - a).total_seconds() / 3600, 2)} for a, b in free],
+                        "free_h": round(free_td.total_seconds() / 3600, 2)})
+        if name in workdays and d.isoformat() in by_day:
+            p = by_day[d.isoformat()]
+            day_blk = [(a, b) for a, b in blk if a.date() == d]
+            day_spans = [(a, b, e) for a, b, e in spans if a.date() == d]
+            meetings = [(a, b) for a, b, e in day_spans
+                        if str(e.get("calendar", "")).lower() in work_cals
+                        and not is_out_of_office(a, b, day_spans, work_cals)]
+            work = sum(((b - a) for a, b in merge_spans(day_blk + meetings)), dt.timedelta())
+            work_h = round(work.total_seconds() / 3600, 2)
+            row.update({"work_target_h": p["hours"], "work_h": work_h,
+                        "short_h": round(max(p["hours"] - work_h, 0), 2)})
+        days.append(row)
+    return {"start": start.isoformat(), "end": (start + dt.timedelta(days=6)).isoformat(),
+            "timezone": str(zone), "free_h": round(total.total_seconds() / 3600, 2),
+            "work_h": round(sum(r.get("work_h", 0) for r in days), 2),
+            "blocks": blocks, "days": days}
 
 
 def check(blocks: List[dict], events: List[dict], zone) -> List[dict]:
@@ -487,6 +461,23 @@ def read_json(path: str):
         die(f"can't read {path}: {e}")
 
 
+def parse_day_hours(s: Optional[str]) -> Dict[str, float]:
+    """"tue=6,thu=5.5" -> {"tue": 6.0, "thu": 5.5}"""
+    res = {}
+    for part in (s or "").split(","):
+        if not part.strip():
+            continue
+        try:
+            k, v = part.split("=")
+            k = k.strip().lower()
+            if k not in DAYS:
+                raise ValueError
+            res[k] = float(v)
+        except ValueError:
+            die(f"bad --day-hours {part!r}, expected e.g. tue=6")
+    return res
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="weekly_planning")
     ap.add_argument("-C", dest="root", default=".")
@@ -498,9 +489,10 @@ def main(argv=None) -> None:
     w = sub.add_parser("weeks"); w.add_argument("--count", type=int, default=4)
     k = sub.add_parser("week"); k.add_argument("--start")
     p = sub.add_parser("plan"); p.add_argument("events"); p.add_argument("--start")
-    p.add_argument("--hours", type=float); p.add_argument("--workdays")
+    p.add_argument("--hours", type=float); p.add_argument("--workdays"); p.add_argument("--day-hours")
+    m = sub.add_parser("map"); m.add_argument("events"); m.add_argument("--start"); m.add_argument("--blocks")
+    m.add_argument("--hours", type=float); m.add_argument("--workdays"); m.add_argument("--day-hours")
     h = sub.add_parser("check"); h.add_argument("blocks"); h.add_argument("events")
-    g = sub.add_parser("grid"); g.add_argument("events"); g.add_argument("--start"); g.add_argument("--blocks")
     t = sub.add_parser("todo"); t.add_argument("--start")
     r = sub.add_parser("trello"); r.add_argument("--start")
     a = ap.parse_args(argv)
@@ -529,6 +521,9 @@ def main(argv=None) -> None:
             val = json.loads(a.value)
         except ValueError:
             val = a.value
+        if a.key == "map_windows" and (not isinstance(val, dict) or any(
+                d not in DAYS or not isinstance(w, dict) or not {"start", "end"} <= set(w) for d, w in val.items())):
+            die('map_windows must look like {"mon": {"start": "10:00", "end": "20:00"}, …}')
         if a.key == "workdays" and (not isinstance(val, list) or any(d not in DAYS for d in val)):
             die(f"workdays must be a list of {DAYS}")
         raw[a.key] = val
@@ -564,14 +559,17 @@ def main(argv=None) -> None:
         if start < monday(today()):
             die("that week is in the past")
         out(week_info(cfg, start))
-    elif a.cmd == "plan":
+    elif a.cmd in ("plan", "map"):
         hours = cfg["work_hours_per_day"] if a.hours is None else a.hours
         wd = [d.strip() for d in a.workdays.split(",")] if a.workdays else None
         if wd and any(d not in DAYS for d in wd):
             die(f"workdays must be from {DAYS}")
-        out(plan_week(cfg, read_json(a.events), parse_start(a.start), hours, wd))
-    elif a.cmd == "grid":
-        out(grid(cfg, read_json(a.events), parse_start(a.start), read_json(a.blocks) if a.blocks else None))
+        dh = parse_day_hours(a.day_hours)
+        if a.cmd == "plan":
+            out(plan_week(cfg, read_json(a.events), parse_start(a.start), hours, wd, dh))
+        else:
+            out(week_map(cfg, read_json(a.events), parse_start(a.start),
+                         read_json(a.blocks) if a.blocks else None, hours, wd, dh))
     elif a.cmd == "check":
         out({"overlaps": check(read_json(a.blocks), read_json(a.events), tz(cfg))})
     elif a.cmd == "todo":

@@ -1,5 +1,5 @@
 ---
-description: Set up or change this project's weekly planning — work hours per day (the pre-selected answer in /weekly-planning:run), workdays and daily windows, timezone, which calendars to read and where blocks go, the sources (calendar, to-do list, Trello) and the project's own planning instructions (e.g. "check the journal for patterns before planning"). Use when the person runs /weekly-planning:config, says "change my planning hours", "add a planning instruction", "set up weekly planning".
+description: Set up or change this project's weekly planning — work hours per day (where every /weekly-planning:run starts), workdays and daily windows, timezone, which calendars to read and where blocks go, the sources (calendar, to-do list, Trello) and the project's own planning instructions (e.g. "check the journal for patterns before planning"). Use when the person runs /weekly-planning:config, says "change my planning hours", "add a planning instruction", "set up weekly planning".
 argument-hint: "[what to change, e.g. 'add instruction: …' or 'hours 6']"
 allowed-tools: Bash Read AskUserQuestion
 ---
@@ -21,15 +21,14 @@ project root. Change it only through `WP set` and `WP instructions`; never edit 
    - an instruction: `WP instructions add "<text>"` or `WP instructions remove <n>`.
 3. **Nothing named** (or the first run) → show the settings as one table (setting · value · what it
    does) and the numbered instructions, then ask what to change. On a first run, walk through
-   these one AskUserQuestion at a time: work hours per day, workdays, the daily window (and
+   these one AskUserQuestion at a time: work hours per day (default 8), workdays, the daily window (and
    per-day changes), timezone, the calendar for new blocks (list the calendars through the
    calendar connector to offer the names), the calendars whose events count as work hours
    (`work_event_calendars`), and the sources to use.
-5. **The draft table** (`WP grid`): `grid_groups` (titles shown as one item, e.g. Breakfast +
-   Reading), `grid_hide` (titles left out, e.g. busy holds), `grid_rename` (long title → short
-   label), `grid_totals` (titles summed in the Total row; default `block_title`) and the optional
-   `grid_hours` limits.
-4. **Instructions** are plain text the planning run follows in order. Keep each one a single,
+4. **The Map** (`WP map`): `map_windows` (where free time is looked for, per day, e.g.
+   `WP set map_windows '{"mon": {"start": "10:00", "end": "20:00"}, "sat": {"start": "10:00", "end": "14:00"}}'`;
+   empty = the workdays' windows) and `min_free_minutes` (shorter free ranges are left out).
+5. **Instructions** are plain text the planning run follows in order. Keep each one a single,
    self-contained ask ("Read utils/schedule.md and follow its rules", "Check the journal entries
    of the last two weeks and list patterns to plan around"). Paths are relative to the project.
 
