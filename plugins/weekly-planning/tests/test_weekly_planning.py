@@ -60,7 +60,7 @@ class ConfigTest(Base):
             {"integrations": {"trello": {"credentials": "creds.env", "boards": ["b1", "b2"]}}}))
         r = self.run_cli("config")
         self.assertTrue(r["created"])
-        self.assertEqual(r["settings"]["work_hours_per_day"], 7)
+        self.assertEqual(r["settings"]["work_hours_per_day"], 8)
         self.assertEqual(r["settings"]["trello"], {"credentials": "creds.env", "boards": ["b1", "b2"]})
         self.assertFalse(self.run_cli("config")["created"])
 
@@ -145,9 +145,17 @@ class PlanTest(Base):
         mon = self.run_cli("plan", events, "--workdays", "mon")["days"][0]
         self.assertEqual(mon["blocks"], [{"start": "2026-12-07T11:00-06:00", "end": "2026-12-07T13:00-06:00",
                                           "title": "Work"}])
-        self.assertEqual(mon["short_h"], 5.0)        # 7h configured, only 2h of room
+        self.assertEqual(mon["short_h"], 6.0)        # 8h by default, only 2h of room
 
-    def test_hours_preselected_from_config(self):
+    def test_default_is_eight_hours_and_day_hours_override(self):
+        self.configure(day_window={"start": "08:00", "end": "20:00"})
+        p = self.run_cli("plan", self.write("e.json", []), "--workdays", "mon,tue", "--day-hours", "tue=6")
+        self.assertEqual(p["hours_per_day"], 8)
+        self.assertEqual([(d["hours"], d["planned_h"]) for d in p["days"]], [(8, 8.0), (6, 6.0)])
+        self.assertIn("day-hours", self.run_cli("plan", self.write("e.json", []), "--day-hours", "xyz=3",
+                                                ok=False)["error"])
+
+    def test_hours_from_config(self):
         self.configure(work_hours_per_day=2)
         p = self.run_cli("plan", self.write("e.json", []), "--workdays", "mon")
         self.assertEqual(p["hours_per_day"], 2)
@@ -162,48 +170,50 @@ class PlanTest(Base):
         self.assertEqual(self.run_cli("check", fine, events)["overlaps"], [])
 
 
-class GridTest(Base):
-    def test_rows_follow_real_times_one_item_per_cell(self):
-        self.configure(block_title="Office", work_event_calendars=["Job"],
-                       grid_hide=["Hold"], grid_totals=["Office", "Client project"],
-                       grid_groups=[{"titles": ["Go to gym", "Gym"], "label": "Gym"},
-                                    {"titles": ["Breakfast", "Reading"], "label": "Breakfast · Reading"}])
+class MapTest(Base):
+    def test_free_time_after_blocks(self):
+        self.configure(day_window={"start": "10:00", "end": "18:00"}, work_hours_per_day=6,
+                       work_event_calendars=["Job"],
+                       map_windows={"mon": {"start": "10:00", "end": "20:00"},
+                                    "tue": {"start": "10:00", "end": "20:00"},
+                                    "sat": {"start": "10:00", "end": "14:00"}})
         events = self.write("events.json", [
-            ev("Go to gym", "2026-12-07T07:00:00-06:00", "2026-12-07T07:15:00-06:00"),
-            ev("Gym", "2026-12-07T07:15:00-06:00", "2026-12-07T08:30:00-06:00"),
-            ev("Breakfast", "2026-12-07T08:45:00-06:00", "2026-12-07T09:00:00-06:00"),
-            ev("Reading", "2026-12-07T09:00:00-06:00", "2026-12-07T09:15:00-06:00"),
-            ev("Standup", "2026-12-07T10:45:00-06:00", "2026-12-07T11:00:00-06:00", "Job"),
+            ev("Standup", "2026-12-07T10:00:00-06:00", "2026-12-07T10:30:00-06:00", "Job"),
+            ev("Lunch", "2026-12-07T13:00:00-06:00", "2026-12-07T14:00:00-06:00"),
+            ev("Dinner out", "2026-12-07T19:00:00-06:00", "2026-12-07T19:50:00-06:00"),
             ev("Hold", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00", "Job"),
             ev("Dentist", "2026-12-08T12:00:00-06:00", "2026-12-08T13:00:00-06:00"),
-            ev("Client project", "2026-12-12T10:00:00-06:00", "2026-12-12T12:00:00-06:00"),
-            ev("Holiday", "2026-12-09", "2026-12-10", all_day=True),
+            ev("Groceries", "2026-12-12T11:00:00-06:00", "2026-12-12T12:00:00-06:00"),
+            ev("Holiday", "2026-12-08", "2026-12-09", all_day=True),
         ])
-        blocks = self.write("blocks.json", [
-            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:00-06:00", "title": "Office"}])
-        g = self.run_cli("grid", events, "--blocks", blocks)
-        lines = g["markdown"].splitlines()
-        self.assertEqual(lines[0], "| Time | Mon 7 | Tue 8 | Wed 9 | Thu 10 | Fri 11 | Sat 12 | Sun 13 |")
-        self.assertEqual(lines[2], "| 07:00–08:30 | Gym | — | — | — | — | — | — |")              # pieces joined
-        self.assertEqual(lines[3], "| 08:45–09:15 | Breakfast · Reading | — | — | — | — | — | — |")  # gap 08:30–08:45 left out
-        self.assertEqual(lines[4], "| 10:00–10:45 | **Office** | — | — | — | — | Client project | — |")
-        self.assertEqual(lines[5], "| 10:45–11:00 | ⚠️ **Office** + Standup | — | — | — | — | Client project | — |")
-        self.assertEqual(lines[6], "| 11:00–12:00 | **Office** | — | — | — | — | Client project | — |")
-        self.assertEqual(lines[7], "| 12:00–13:00 | — | Dentist | — | — | — | — | — |")         # hold hidden
-        self.assertTrue(lines[-1].startswith("| **Total** | Office 2 |"))                          # standup inside: once
-        self.assertEqual(g["totals"][5], {"date": "2026-12-12", "Client project": 2.0})
+        m = self.run_cli("map", events, "--workdays", "mon,tue")
+        mon, tue, sat = m["days"][0], m["days"][1], m["days"][5]
+        # Mon: standup 0.5h counts; blocks 10:30-13:00 + 14:00-17:00 make it 6h
+        self.assertEqual((mon["work_h"], mon["work_target_h"], mon["short_h"]), (6.0, 6, 0))
+        self.assertEqual(mon["free"], [{"start": "17:00", "end": "19:00", "h": 2.0}])   # 10-min gap left out
+        # Tue: the hold inside the dentist is out of office, so the blocks make up all 6h
+        self.assertEqual(tue["work_h"], 6.0)
+        self.assertEqual(tue["all_day"], ["Holiday"])
+        self.assertEqual(tue["free"], [{"start": "17:00", "end": "20:00", "h": 3.0}])
+        # Sat has a window but no work
+        self.assertEqual(sat["free_h"], 3.0)
+        self.assertNotIn("work_h", sat)
+        self.assertNotIn("free", m["days"][6])                                           # Sun: no window
+        self.assertEqual((m["free_h"], m["work_h"]), (8.0, 12.0))
 
-    def test_identical_rows_merge(self):
+    def test_given_blocks_and_short_day(self):
+        self.configure(day_window={"start": "10:00", "end": "14:00"})
+        events = self.write("events.json", [])
+        blocks = self.write("blocks.json", [
+            {"start": "2026-12-07T10:00-06:00", "end": "2026-12-07T12:00-06:00", "title": "Work"}])
+        mon = self.run_cli("map", events, "--blocks", blocks, "--workdays", "mon")["days"][0]
+        self.assertEqual((mon["work_h"], mon["short_h"]), (2.0, 6.0))                   # 8h target
+        self.assertEqual(mon["free"], [{"start": "12:00", "end": "14:00", "h": 2.0}])
+
+    def test_map_windows_validated(self):
         self.configure()
-        events = self.write("events.json", [
-            ev("Work", "2026-12-07T10:00:00-06:00", "2026-12-07T12:00:00-06:00"),
-            ev("Work", "2026-12-08T10:00:00-06:00", "2026-12-08T12:00:00-06:00"),
-            ev("Call", "2026-12-08T11:00:00-06:00", "2026-12-08T11:30:00-06:00"),
-        ])
-        lines = self.run_cli("grid", events)["markdown"].splitlines()
-        self.assertEqual(lines[2], "| 10:00–11:00 | Work | Work | — | — | — | — | — |")
-        self.assertEqual(lines[3], "| 11:00–11:30 | Work | ⚠️ Work + Call | — | — | — | — | — |")
-        self.assertEqual(lines[4], "| 11:30–12:00 | Work | Work | — | — | — | — | — |")
+        self.assertIn("map_windows", self.run_cli("set", "map_windows", '{"mon": {"start": "10:00"}}',
+                                                  ok=False)["error"])
 
 
 class SourcesTest(Base):

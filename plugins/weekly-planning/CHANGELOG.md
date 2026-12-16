@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15
+
+- The run has seven named steps: Setup, Gather, Anchor, Map, Shape, Commit, Wrap.
+- The week table is gone (`grid` and the `grid_*` settings removed). In its place, the **Map**
+  (new `map` command): the free time left per day once the work blocks are in, inside the new
+  `map_windows` setting (e.g. a short Saturday), the work hours each workday reaches, all-day events;
+  the skill shows it as prose with the to-dos placed in that time, 🧭 Insights and things to check.
+- No hours question at the start: every run starts from `work_hours_per_day`, now **8** by default.
+  Hours change per day in Shape with `--day-hours tue=6,…` (`plan` and `map`).
+- New setting `min_free_minutes` (default 15).
+
+## 0.2.1 — 2026-12-12
+
+- The Total row counts events on `work_event_calendars` even when `grid_hide` leaves them out of the
+  table (e.g. free/busy-only meetings).
+- A work-calendar event that mostly overlaps one of the person's own events (a class, a doctor; at
+  least half of it) is an out-of-office hold: it counts neither in the Total row nor toward the day's hours in `plan`.
+
 ## 0.2.0 — 2026-12-08
 
 - The draft is one table for the whole week (new `grid` command): all 7 days as columns, rows at the

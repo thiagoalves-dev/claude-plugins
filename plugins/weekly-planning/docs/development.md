@@ -1,7 +1,7 @@
 # weekly-planning — development
 
 ```
-scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, grid, check, todo, trello
+scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, map, check, todo, trello
 skills/run/SKILL.md            /weekly-planning:run
 skills/config/SKILL.md         /weekly-planning:config
 tests/test_weekly_planning.py  python3 -m unittest discover -s plugins/weekly-planning/tests
@@ -17,14 +17,18 @@ merged into busy spans; events on `work_event_calendars` count toward the day's 
 the hours fill the free gaps from the earliest, skipping gaps shorter than `min_block_minutes`.
 `short_h` is what didn't fit. Event times may carry any offset; they're converted to `timezone`.
 
-**Draft table.** `grid` turns the events plus the proposed blocks into one Markdown table, one
-column per day. Titles are mapped first (`grid_groups` → one label, `grid_rename`), `grid_hide` drops
-titles, and touching or overlapping pieces with the same label on a day join into one item ("Go to
-gym" + "Gym"). Every start and end time becomes a cut; each slot between cuts is a row, rows with
-nothing on any day are dropped, and consecutive identical rows merge. A cell holds one item; two
-different things at once show as `⚠️ A + B`. The Total row sums, per day, the hours of each
-`grid_totals` title; events on `work_event_calendars` count toward `block_title`, and overlaps inside
-one title (a stand-up inside a work block) are counted once.
+**Hours per day.** Every run starts from `work_hours_per_day` (default 8); `--day-hours tue=6,…`
+changes single days in `plan` and `map`.
+
+**Map.** `map` runs `plan` (or takes the final blocks with `--blocks`) and, for each day with a
+window in `map_windows` (empty = the workdays' `day_window`s), subtracts every busy event and every
+block from the window; free ranges shorter than `min_free_minutes` are dropped. Workdays also get
+`work_h`: blocks plus non-out-of-office events on `work_event_calendars`, merged so a meeting inside
+a block counts once, against `work_target_h`. All-day events are listed per day so holidays show
+up. The output is JSON; the skill turns it into prose (no table).
+
+**Out of office.** A work-calendar event at least half inside one of the person's own events (a
+class, a doctor) is a hold, not work: it counts neither in `plan` nor in `map`.
 
 **To-do list.** `todo` runs the `todo` plugin's `todo.py list --json`: a sibling checkout
 (`plugins/todo`), else the newest copy in the plugin cache (`$CLAUDE_CONFIG_DIR` or `~/.claude`),
