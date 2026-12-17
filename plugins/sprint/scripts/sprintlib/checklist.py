@@ -74,6 +74,27 @@ class Entry:
         return self.text.startswith(FLAG)
 
     @property
+    def review(self) -> bool:
+        return bool(REVIEW.match(self.text))
+
+    @property
+    def final_review(self) -> bool:
+        return bool(FINAL_REVIEW.match(self.text))
+
+    @property
+    def base_text(self) -> str:
+        return _RECORD.sub("", self.text)
+
+    @property
+    def record(self) -> Optional[dict]:
+        """How a ticked review ran: {'note': ..., 'commits': {repo: sha}}."""
+        m = _RECORD.search(self.text)
+        if not m:
+            return None
+        commits = dict(pair.split(":", 1) for pair in m.group(2).split())
+        return {"note": m.group(1), "commits": commits}
+
+    @property
     def source(self) -> Optional[str]:
         m = _FROM.search(self.text)
         return m.group(1) if m else None
@@ -84,7 +105,8 @@ class Entry:
 
     def to_dict(self) -> dict:
         return {"id": self.key, "state": {OPEN: "open", DONE: "done", NA: "n/a"}[self.state],
-                "text": self.text, "flagged": self.flagged, "from": self.source}
+                "text": self.text, "flagged": self.flagged, "from": self.source,
+                "review": self.review, "record": self.record}
 
 
 def defaults(noun: str, tool: str) -> List[Entry]:
@@ -117,9 +139,13 @@ PHASE_STEPS = [  # (group, its steps): 3.N.1 Building, 3.N.2 Testing, 3.N.3 Clos
                  "Size checked against the limits; stacked PR opened",
                  "PR review comments resolved"]),
 ]
-TESTING_PHASE = "Testing"
+TESTING_PHASE = "Testing"  # the phase that takes the global Testing findings
 APPROVAL = "2.1000"  # ticked only by `approve` (the person's /sprint:approve)
-MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a  # the phase that takes the global Testing findings
+MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a
+REVIEW = re.compile(r"^(Code review|Security review|Final code review|Final security review)\b")
+FINAL_REVIEW = re.compile(r"^(Final code review|Final security review)\b")
+_RECORD = re.compile(r" — reviewed: (.*) @ ((?:[^\s:]+:[0-9a-f]{7,40}\s?)+)$")
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 class Checklist:
@@ -289,25 +315,56 @@ class Checklist:
         except ChecklistError:
             return True  # no default plan entry (an older or hand-made checklist): don't block
 
-    def close(self, key: str, na: bool = False, approval: bool = False) -> Entry:
+    def close(self, key: str, na: bool = False, approval: bool = False,
+              note: str = "", commits: Optional[Dict[str, str]] = None) -> Entry:
+        """Tick (or n/a) an entry. A review step needs `note` (skills, level, rules, findings) and
+        `commits` ({repo: sha} reviewed); both are kept on the entry."""
         e = self.get(key)
+        note = " ".join((note or "").split())
         if e.key == APPROVAL and not approval:
             raise ChecklistError(f"{APPROVAL} is ticked only when the person approves the plan "
                                  "(/sprint:approve)")
-        if na and MANDATORY.match(e.text):
+        if na and (MANDATORY.match(e.text) or e.review):
             raise ChecklistError(f"{key} ({e.text}) is mandatory: it can't be marked n/a")
         if not na:
             blocking = self.blockers(e)
             if blocking:
                 raise ChecklistError(f"{key} can't be ticked while these are open: "
                                      + ", ".join(b.key for b in blocking))
+        if e.review and not na:
+            if not note or not commits:
+                raise ChecklistError(
+                    f"{key} is a review: tick it with --note (the skills and level that ran, the rule "
+                    "files checked, the findings) and --commit <repo>=<sha> for every repo reviewed")
+            bad = [f"{r}={s}" for r, s in commits.items() if not _SHA.match(s) or not r or ":" in r]
+            if bad:
+                raise ChecklistError(f"not a repo=sha pair: {', '.join(bad)}")
         e.state = NA if na else DONE
+        if e.review and not na:
+            record = " ".join(f"{r}:{s}" for r, s in sorted(commits.items()))
+            e.text = f"{e.base_text} — reviewed: {note.replace(' @ ', ' at ')} @ {record}"
         return e
 
     def reopen(self, key: str) -> Entry:
         e = self.get(key)
         e.state = OPEN
+        e.text = e.base_text  # a reopened review runs again and records again
         return e
+
+    def stale_reviews(self, heads: Dict[str, str]) -> List[Entry]:
+        """Ticked final reviews whose recorded commit isn't the repo's current HEAD any more
+        (`heads`: {repo: sha}); a repo now in the item but missing from the record counts too."""
+        out = []
+        for e in self.entries:
+            if not (e.final_review and e.state == DONE):
+                continue
+            rec = (e.record or {}).get("commits", {})
+            for repo, head in heads.items():
+                seen = rec.get(repo, "")
+                if not seen or not (head.startswith(seen) or seen.startswith(head)):
+                    out.append(e)
+                    break
+        return out
 
     def edit(self, key: str, text: str) -> Entry:
         e = self.get(key)

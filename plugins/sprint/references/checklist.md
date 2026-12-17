@@ -120,8 +120,10 @@ files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"
 - **The plan changes:** work that doesn't belong in the current phase becomes a new phase, said in
   one line; a phase never grows past the limits quietly.
 - When a lower PR changes or merges, the branches above it are rebased (said in the log).
-- Reviews and tests use the repo's own commands and review tools (its CLAUDE.md / AGENTS.md); without
-  any, the agent's code review and security review.
+- Tests use the repo's own commands. **Every code and security review** (3.N.2.2, 3.N.2.3, 4.1000,
+  4.1001) follows [review.md](review.md): the repo's review tools, `/code-review` (default level high)
+  and `/security-review`, plus a check against the repo's rules, the company rules, the Standards,
+  the Requirements and best practices; ticked with a record of how it ran. Reviews are never n/a.
 - **`gh` is required**: the GitHub CLI, signed in (`gh auth status`).
 
 ## Requirements: always first

@@ -58,6 +58,7 @@ the work repo):
   "worktree": "~/Coding/worktrees/{repo}-{id}",
   "branch": "{id}/{slug}",
   "statuses": {"in_progress": "In Progress"},
+  "review": {"level": "high", "rules": ["policies/pr-policy.md"]},
   "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
   "environments": {
     "api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}
@@ -143,6 +144,11 @@ Unfinished items move to the next sprint's folder with their whole history (`car
   any other way. Then one worktree per repo in the plan (`## Repos`), each from a fresh base, with
   the repo's `environments` setup run. Before each phase's tests and PR, `sprint.py fresh` says how
   far each worktree is behind and a rebase entry is added.
+- **Every code and security review** (each phase's and the final ones) runs the repo's own review
+  tools, `/code-review` (default level high) and `/security-review`, plus a check against the repo's
+  rules, your company rule files (`review.rules`), the item's standards and requirements and best
+  practices. A review can't be ticked without a record of what ran on which commit, is never n/a,
+  and a final review goes stale (and reopens) when a later commit lands.
 - **Cleanup is the very last entry** (5.1002): after every PR merges, on your permission, each
   repo's teardown, then the worktree and the branch, once they're checked clean and pushed. Sync
   flags a merged item whose worktree is still on disk.

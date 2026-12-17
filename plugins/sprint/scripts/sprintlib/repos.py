@@ -83,6 +83,15 @@ def git(path: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True)
 
 
+def head(r: Repo) -> str:
+    """The worktree's HEAD sha, or '' without a worktree."""
+    p = r.path()
+    if not p or not p.exists():
+        return ""
+    c = git(p, "rev-parse", "HEAD")
+    return c.stdout.strip() if c.returncode == 0 else ""
+
+
 def freshness(r: Repo, against: str = "", fetch: bool = True) -> dict:
     """How far the worktree is behind its base (origin/<base>) or a given ref."""
     res = {"repo": r.repo, "worktree": r.worktree, "against": "", "behind": None, "ahead": None,

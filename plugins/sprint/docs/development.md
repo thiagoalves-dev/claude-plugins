@@ -6,6 +6,7 @@
 skills/*/SKILL.md              what the agent does per command
 references/logging.md          when and how every step is logged (all skills)
 references/checklist.md        the checklist, requirements and standards rules (all skills)
+references/review.md           how every code and security review runs and is recorded
 hooks/hooks.json               UserPromptSubmit + SessionStart(compact|resume) → `sprint.py hook`
 references/sync.md             bring the sprint folder up to date with the tool
 references/connectors/<name>.md   how to check, connect and read one tool through its session connector
@@ -29,6 +30,9 @@ tests/test_sprint.py           unit tests
   agent may edit an item's other sections (Summary, Requirements, Standards, Plan) directly.
 - **The approval is the person's.** `approve` is the only path to tick 2.1000, and
   `/sprint:approve` has `disable-model-invocation: true`, so the agent can't run the skill.
+- **A review tick is checked by code**: a note and a commit per repo are required, reviews are never
+  n/a, final reviews must name every repo's current HEAD, and `reviews` finds the stale ones. Which
+  skills ran is the agent's report in the note.
 - **Size checks are code** (`size`: numstat from the merge base plus untracked files); splitting the
   work into phases is the agent's judgment, approved by the person.
 - **The hook never breaks a session.** `sprint.py hook` prints nothing when there is no project, no
