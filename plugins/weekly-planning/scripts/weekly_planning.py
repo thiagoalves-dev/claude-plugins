@@ -23,6 +23,16 @@ free gaps and work blocks, the overlap check, the to-do list and Trello cards fo
   check BLOCKS.json EVENTS.json       blocks that overlap any event (must be empty before creating)
   todo --start D                      open to-do items for that week (todo plugin), grouped
   trello --start D                    Trello cards due that week or overdue, on every list
+  backlog                             the `backlog_review` oldest cards (least recent activity) from the
+                                      Backlog list of every board the Trello token can open, skipping
+                                      parked cards until their date; plus per-board counts. Only when
+                                      Trello is a to-do source (.todo.json)
+  backlog-act CARD ACTION [--reason R] [--until D] [--due D]
+                                      apply one decision on a backlog card (after the person's go):
+                                      do (--due D sets a date, else moves it to the board's to-do list),
+                                      keep (comment; back to the end of the line), park (--reason is
+                                      required; --until defaults to 90 days; comment + state file),
+                                      archive (closes the card)
 
 Global: -C DIR runs as if started in DIR. Output is JSON. WEEKLY_PLANNING_TODAY overrides today.
 
@@ -45,6 +55,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 CONFIG = ".weekly-planning.json"
+BACKLOG_STATE = ".weekly-planning-backlog.json"   # parked cards: id -> until, reason
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DEFAULTS = {
     "work_hours_per_day": 8,            # where every run starts; changed per day in the Shape step
@@ -62,6 +73,7 @@ DEFAULTS = {
     "instructions": [],                 # the project's own planning instructions, in order
     "map_windows": {},                  # where free time is looked for, per day, e.g. {"sat": {"start": "10:00", "end": "14:00"}}; empty = the workdays' windows
     "min_free_minutes": 15,             # shorter free ranges are left out of the map
+    "backlog_review": 5,                # backlog cards reviewed per run (oldest first); 0 = off
 }
 
 
@@ -424,16 +436,33 @@ def trello_get(path: str, creds: dict) -> list:
         return json.loads(r.read())
 
 
-def trello_week(root: Path, cfg: dict, start: dt.date, fetch=trello_get) -> dict:
+def trello_send(method: str, path: str, params: dict, creds: dict) -> dict:
+    q = urllib.parse.urlencode({**params, "key": creds["TRELLO_API_KEY"], "token": creds["TRELLO_TOKEN"]})
+    req = urllib.request.Request(f"https://api.trello.com/1/{path}?{q}", method=method)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def trello_creds(root: Path, cfg: dict) -> Tuple[Optional[dict], str]:
     t = cfg.get("trello") or {}
-    if not t.get("credentials") or not t.get("boards"):
-        return {"available": False, "why": "trello credentials or boards not set (/weekly-planning:config)"}
+    if not t.get("credentials"):
+        return None, "trello credentials not set (/weekly-planning:config)"
     p = (root / t["credentials"]) if not os.path.isabs(t["credentials"]) else Path(t["credentials"])
     if not p.exists():
-        return {"available": False, "why": f"credentials file {t['credentials']} not found"}
+        return None, f"credentials file {t['credentials']} not found"
     creds = read_env(p)
     if not creds.get("TRELLO_API_KEY") or not creds.get("TRELLO_TOKEN"):
-        return {"available": False, "why": "credentials file lacks TRELLO_API_KEY / TRELLO_TOKEN"}
+        return None, "credentials file lacks TRELLO_API_KEY / TRELLO_TOKEN"
+    return creds, ""
+
+
+def trello_week(root: Path, cfg: dict, start: dt.date, fetch=trello_get) -> dict:
+    t = cfg.get("trello") or {}
+    if not t.get("boards"):
+        return {"available": False, "why": "trello boards not set (/weekly-planning:config)"}
+    creds, why = trello_creds(root, cfg)
+    if creds is None:
+        return {"available": False, "why": why}
     end = start + dt.timedelta(days=6)
     cards = []
     for b in t["boards"]:
@@ -450,6 +479,124 @@ def trello_week(root: Path, cfg: dict, start: dt.date, fetch=trello_get) -> dict
                           "url": c.get("shortUrl", "")})
     cards.sort(key=lambda c: c["due"])
     return {"available": True, "cards": cards}
+
+
+# ---------- Backlog review ----------
+
+def todo_uses_trello(root: Path) -> bool:
+    try:
+        t = json.loads((root / ".todo.json").read_text())["integrations"]["trello"]
+        return bool(t.get("enabled", True))
+    except Exception:
+        return False
+
+
+def load_backlog_state(root: Path) -> dict:
+    try:
+        return json.loads((root / BACKLOG_STATE).read_text())
+    except (OSError, ValueError):
+        return {"parked": {}}
+
+
+def save_backlog_state(root: Path, state: dict) -> None:
+    (root / BACKLOG_STATE).write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+
+
+def is_backlog(name: str) -> bool:
+    return name.strip().lower() == "backlog"
+
+
+def backlog_review(root: Path, cfg: dict, fetch=trello_get) -> dict:
+    """The oldest backlog cards to decide on this week, from every board the token can open."""
+    count = int(cfg.get("backlog_review") or 0)
+    if count <= 0:
+        return {"available": False, "why": "backlog_review is 0 (off)"}
+    if not todo_uses_trello(root):
+        return {"available": False, "why": "Trello isn't a to-do source in this project (.todo.json)"}
+    creds, why = trello_creds(root, cfg)
+    if creds is None:
+        return {"available": False, "why": why}
+    now = today()
+    parked = load_backlog_state(root).get("parked", {})
+    boards, without, cards = [], [], []
+    for b in fetch("members/me/boards?filter=open&fields=name&lists=open&list_fields=name", creds):
+        lst = next((l for l in b.get("lists", []) if is_backlog(l["name"])), None)
+        if lst is None:
+            without.append(b["name"])
+            continue
+        info = {"board": b["name"], "backlog": 0, "untouched_90d": 0, "parked": 0}
+        for c in fetch(f"lists/{lst['id']}/cards?fields=name,due,dateLastActivity,shortUrl", creds):
+            info["backlog"] += 1
+            last = dt.date.fromisoformat(c["dateLastActivity"][:10])
+            age = (now - last).days
+            if age > 90:
+                info["untouched_90d"] += 1
+            p = parked.get(c["id"])
+            if p and dt.date.fromisoformat(p["until"]) > now:
+                info["parked"] += 1
+                continue
+            card = {"id": c["id"], "title": c["name"], "board": b["name"], "last_activity": last.isoformat(),
+                    "age_days": age, "due": (c.get("due") or "")[:10] or None, "url": c.get("shortUrl", "")}
+            if p:
+                card["park_ended"] = {"until": p["until"], "reason": p["reason"]}
+            cards.append(card)
+        boards.append(info)
+    cards.sort(key=lambda c: c["last_activity"])
+    return {"available": True, "count": count, "review": cards[:count], "boards": boards,
+            "boards_without_backlog": without}
+
+
+def backlog_act(root: Path, cfg: dict, card: str, action: str, reason: Optional[str] = None,
+                until: Optional[str] = None, due: Optional[str] = None,
+                fetch=trello_get, send=trello_send) -> dict:
+    creds, why = trello_creds(root, cfg)
+    if creds is None:
+        die(why)
+    state = load_backlog_state(root)
+    parked = state.setdefault("parked", {})
+    now = today()
+    if action == "park":
+        if not (reason or "").strip():
+            die("park needs a reason (--reason), e.g. \"saving money first\"")
+        try:
+            end = dt.date.fromisoformat(until) if until else now + dt.timedelta(days=90)
+        except ValueError:
+            die(f"bad --until {until!r}, expected YYYY-MM-DD")
+        if end <= now:
+            die("--until must be a future date")
+        send("POST", f"cards/{card}/actions/comments",
+             {"text": f"🅿️ Parked until {end.isoformat()}: {reason.strip()}"}, creds)
+        parked[card] = {"until": end.isoformat(), "reason": reason.strip(), "since": now.isoformat()}
+        save_backlog_state(root, state)
+        return {"card": card, "action": "park", "until": end.isoformat(), "reason": reason.strip()}
+    if action == "keep":
+        send("POST", f"cards/{card}/actions/comments",
+             {"text": f"Kept in the backlog ({now.isoformat()}, weekly review)"}, creds)
+        res = {"card": card, "action": "keep"}
+    elif action == "archive":
+        send("PUT", f"cards/{card}", {"closed": "true"}, creds)
+        res = {"card": card, "action": "archive"}
+    elif action == "do":
+        if due:
+            try:
+                dt.date.fromisoformat(due)
+            except ValueError:
+                die(f"bad --due {due!r}, expected YYYY-MM-DD")
+            send("PUT", f"cards/{card}", {"due": f"{due}T12:00:00.000Z"}, creds)
+            res = {"card": card, "action": "do", "due": due}
+        else:
+            board = fetch(f"cards/{card}/board?fields=name&lists=open&list_fields=name", creds)
+            names = {"to do", "todo"}
+            target = next((l for l in board.get("lists", []) if l["name"].strip().lower() in names), None)
+            if target is None:
+                die(f"board {board.get('name', '')!r} has no To do list; give --due instead")
+            send("PUT", f"cards/{card}", {"idList": target["id"], "pos": "bottom"}, creds)
+            res = {"card": card, "action": "do", "moved_to": target["name"]}
+    else:
+        die(f"unknown action {action!r}: do, keep, park, archive")
+    if parked.pop(card, None) is not None:
+        save_backlog_state(root, state)
+    return res
 
 
 # ---------- CLI ----------
@@ -495,6 +642,10 @@ def main(argv=None) -> None:
     h = sub.add_parser("check"); h.add_argument("blocks"); h.add_argument("events")
     t = sub.add_parser("todo"); t.add_argument("--start")
     r = sub.add_parser("trello"); r.add_argument("--start")
+    sub.add_parser("backlog")
+    b = sub.add_parser("backlog-act"); b.add_argument("card")
+    b.add_argument("action", choices=["do", "keep", "park", "archive"])
+    b.add_argument("--reason"); b.add_argument("--until"); b.add_argument("--due")
     a = ap.parse_args(argv)
 
     root = Path(a.root).resolve()
@@ -524,6 +675,8 @@ def main(argv=None) -> None:
         if a.key == "map_windows" and (not isinstance(val, dict) or any(
                 d not in DAYS or not isinstance(w, dict) or not {"start", "end"} <= set(w) for d, w in val.items())):
             die('map_windows must look like {"mon": {"start": "10:00", "end": "20:00"}, …}')
+        if a.key == "backlog_review" and (not isinstance(val, int) or isinstance(val, bool) or val < 0):
+            die("backlog_review must be a whole number (0 = off)")
         if a.key == "workdays" and (not isinstance(val, list) or any(d not in DAYS for d in val)):
             die(f"workdays must be a list of {DAYS}")
         raw[a.key] = val
@@ -579,6 +732,13 @@ def main(argv=None) -> None:
             out(trello_week(root, cfg, parse_start(a.start)))
         except Exception as e:  # offline, bad token…
             out({"available": False, "why": f"trello failed ({type(e).__name__})"})
+    elif a.cmd == "backlog":
+        try:
+            out(backlog_review(root, cfg))
+        except Exception as e:
+            out({"available": False, "why": f"trello failed ({type(e).__name__})"})
+    elif a.cmd == "backlog-act":
+        out(backlog_act(root, cfg, a.card, a.action, a.reason, a.until, a.due))
 
 
 if __name__ == "__main__":

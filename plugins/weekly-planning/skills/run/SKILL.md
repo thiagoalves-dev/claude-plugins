@@ -1,5 +1,5 @@
 ---
-description: Plan a week — next week by default, or a later one the person picks. Reads every calendar, the to-do list and Trello for that week, follows the project's own planning instructions, lays down the configured work hours per day, then shows the Map — the free time left, the to-dos that fit in it, insights and things to check — and creates the calendar events only after the person's go. Use when the person runs /weekly-planning:run, says "plan my week", "plan next week", "let's do the weekly planning".
+description: Plan a week — next week by default, or a later one the person picks. Reads every calendar, the to-do list and Trello for that week, follows the project's own planning instructions, lays down the configured work hours per day, then shows the Map — the free time left, the to-dos that fit in it, insights, things to check and a few old Trello backlog cards to decide on — and creates the calendar events only after the person's go. Use when the person runs /weekly-planning:run, says "plan my week", "plan next week", "let's do the weekly planning".
 argument-hint: "[YYYY-MM-DD of a day in the week to plan]"
 allowed-tools: Bash Read Write AskUserQuestion
 ---
@@ -38,6 +38,9 @@ Read the sources that are on in `sources` (skip one that's off; say which were s
 - **todo** — `WP todo --start <monday>`: overdue, due this week, high priority with no date,
   waiting items whose chase date falls in the week.
 - **trello** — `WP trello --start <monday>`: cards due this week or overdue, on every list.
+- **backlog** — `WP backlog`: the `backlog_review` cards with the oldest activity from the Backlog
+  list of every board the Trello token can open (parked cards stay out until their date). Only when
+  Trello is a to-do source; `available: false` → skip it and say why in Wrap.
 
 Then follow every entry of `instructions` (in `WP config --show`), in order. They may ask you to
 read files, look for patterns (e.g. in a journal), apply rules or add fixed items. Read-only.
@@ -73,6 +76,16 @@ everything): the defaults that happen every week are noise here. In this order:
 5. **Things to check** — numbered: anything on the calendar that looks off for this week (a work
    hold with none of the person's own events at that time, a holiday on a workday, a recurring
    event that may not apply), each with what it changes if it's wrong.
+6. **From the backlog** — numbered, oldest first: the card, its board, how long since anything
+   happened on it ("Fix the fence · Home · 9 months"), and for a parked card whose date has come,
+   its reason. For each, one suggested decision:
+   - **Do** — a date (it then shows up in a week's free time) or move to the board's to-do list;
+   - **Park** — waiting for something specific; **only with the person's reason** in a few words
+     (never invent one), and a date to look again (default 90 days);
+   - **Keep** — still wanted, no plan yet; goes back to the end of the line;
+   - **Archive** — no longer wanted.
+   The person answers per card ("1 do 12-20, 2 park saving money, 3 archive"). A card with no
+   answer is left as it is.
 
 Then ask what to change.
 
@@ -81,7 +94,7 @@ Then ask what to change.
 The person adjusts: fewer or more work hours on some days, insights to apply, which to-dos get
 their own calendar slot. Hours per day → re-run `WP plan … --day-hours tue=6,thu=5` (and
 `--workdays` if a workday is dropped), adjust the blocks again, then `WP map … --blocks …` and show
-the whole Map again (all five parts). Repeat until the person says go.
+the whole Map again (all six parts). Repeat until the person says go.
 
 ## 6. Commit
 
@@ -92,9 +105,14 @@ again; never create an overlapping block. Then create each event with the calend
 → ask once which calendar and save it with `WP set work_calendar "<name>"`. Read the week back from
 the connector and run `WP check` against the other events once more.
 
+Then apply the backlog decisions the person gave, one call each:
+`WP backlog-act <card id> do --due <date>` (or `do` alone to move it to the to-do list),
+`keep`, `park --reason "<their words>" [--until <date>]`, `archive`. Parking without a reason is
+refused. Nothing else on Trello changes.
+
 ## 7. Wrap
 
 Save as the project's git rules say (a log of the plan, if the project keeps one).
 
-Close with one line: the week, work blocks created per day (hours), to-do slots created, sources
-skipped and why, then `✅`.
+Close with one line: the week, work blocks created per day (hours), to-do slots created, backlog
+decisions applied (do · park · keep · archive), sources skipped and why, then `✅`.

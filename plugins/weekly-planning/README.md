@@ -27,14 +27,15 @@ calendar as it is. Seven steps:
 3. **Anchor:** `work_hours_per_day` goes down on each workday as work blocks in the free gaps;
    events on `work_event_calendars` count toward the day's hours, except holds that sit on one of
    your own events (out of office).
-4. **Map:** no table and no drawing of the week. What's left, in five parts: free time per day
+4. **Map:** no table and no drawing of the week. What's left, in six parts: free time per day
    inside `map_windows` (and which days don't reach their work hours), the to-dos placed in that
-   time (and what has no room), **🧭 Insights** from your instructions, and things on the calendar
-   to check.
+   time (and what has no room), **🧭 Insights** from your instructions, things on the calendar
+   to check, and **From the backlog**: a few Trello backlog cards, oldest first, each with a
+   suggested decision — do, park (needs your reason), keep or archive.
 5. **Shape:** you change hours on some days, take insights, pick to-dos for their own slot; the
    Map is shown again until you say go.
 6. **Commit:** the blocks and the picked to-do slots are checked for overlaps against every event,
-   then created on `work_calendar`.
+   then created on `work_calendar`; then your backlog decisions are applied on Trello.
 7. **Wrap:** saved and logged the way your project does it.
 
 ## Settings — `.weekly-planning.json`
@@ -59,5 +60,21 @@ script's `set` / `instructions` commands), never by hand.
 | `instructions` | `[]` | The project's planning instructions, followed in order |
 | `map_windows` | `{}` | Where the Map looks for free time, per day, e.g. `{"sat": {"start": "10:00", "end": "14:00"}}`; empty = the workdays' windows |
 | `min_free_minutes` | `15` | Shorter free ranges are left out of the Map |
+| `backlog_review` | `5` | Backlog cards brought up per run, oldest first; `0` = off |
+
+### The backlog review
+
+Cards that sit in a Backlog list are easy to forget. Each run brings up `backlog_review` of them,
+the ones with the oldest activity, from **every board your Trello token can open that has a list
+named Backlog** (it needs Trello as a source of the [`todo`](../todo) plugin). You decide each one:
+
+| Decision | What happens on Trello |
+|---|---|
+| **Do** | A due date (it shows up in that week's free time), or moved to the board's to-do list |
+| **Park** | A comment with **your reason** and a date to look again (default 90 days); it stays out of the review until then. No reason, no park |
+| **Keep** | A comment; it goes back to the end of the line |
+| **Archive** | The card is archived |
+
+Parked cards are kept in `.weekly-planning-backlog.json` (card id → date, reason).
 
 Development notes: [docs/development.md](docs/development.md).

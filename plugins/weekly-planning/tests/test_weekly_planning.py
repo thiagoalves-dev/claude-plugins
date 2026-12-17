@@ -269,5 +269,96 @@ class SourcesTest(Base):
         self.assertFalse(self.run_cli("trello")["available"])
 
 
+class BacklogTest(Base):
+    def setup_trello(self, enabled=True):
+        (self.root / ".todo.json").write_text(json.dumps(
+            {"integrations": {"trello": {"enabled": enabled, "credentials": "t.env", "boards": ["b1"]}}}))
+        (self.root / "t.env").write_text("TRELLO_API_KEY=k\nTRELLO_TOKEN=t\n")
+        self.configure()
+        return wp.merged(wp.load(self.root))
+
+    @staticmethod
+    def fetch(path, creds):
+        if path.startswith("members/me/boards"):
+            return [{"id": "b1", "name": "Home", "lists": [{"id": "l1", "name": "Backlog"}, {"id": "l2", "name": "To do"}]},
+                    {"id": "b2", "name": "Reading", "lists": [{"id": "l3", "name": "To read"}]},
+                    {"id": "b3", "name": "Side", "lists": [{"id": "l4", "name": " backlog "}]}]
+        if path.startswith("lists/l1/"):
+            return [{"id": "c1", "name": "Fix the fence", "dateLastActivity": "2026-03-01T10:00:00Z"},
+                    {"id": "c2", "name": "Buy a desk", "dateLastActivity": "2026-01-01T10:00:00Z"},
+                    {"id": "c3", "name": "Recent", "dateLastActivity": "2026-12-01T10:00:00Z"}]
+        if path.startswith("lists/l4/"):
+            return [{"id": "c4", "name": "Old idea", "dateLastActivity": "2026-02-01T10:00:00Z"}]
+        raise AssertionError(path)
+
+    def test_oldest_first_across_boards_with_backlog(self):
+        cfg = self.setup_trello()
+        cfg["backlog_review"] = 3
+        r = wp.backlog_review(self.root, cfg, fetch=self.fetch)
+        self.assertEqual([c["title"] for c in r["review"]], ["Buy a desk", "Old idea", "Fix the fence"])
+        self.assertEqual(r["boards_without_backlog"], ["Reading"])
+        home = next(b for b in r["boards"] if b["board"] == "Home")
+        self.assertEqual((home["backlog"], home["untouched_90d"]), (3, 2))
+
+    def test_parked_cards_skipped_until_their_date(self):
+        cfg = self.setup_trello()
+        wp.save_backlog_state(self.root, {"parked": {
+            "c2": {"until": "2027-03-01", "reason": "saving money first"},
+            "c4": {"until": "2026-12-01", "reason": "after the move"}}})
+        r = wp.backlog_review(self.root, cfg, fetch=self.fetch)
+        titles = [c["title"] for c in r["review"]]
+        self.assertNotIn("Buy a desk", titles)
+        old = next(c for c in r["review"] if c["title"] == "Old idea")
+        self.assertEqual(old["park_ended"]["reason"], "after the move")
+        self.assertEqual(next(b for b in r["boards"] if b["board"] == "Home")["parked"], 1)
+
+    def test_needs_trello_as_todo_source(self):
+        cfg = self.setup_trello(enabled=False)
+        self.assertFalse(wp.backlog_review(self.root, cfg, fetch=self.fetch)["available"])
+        (self.root / ".todo.json").unlink()
+        self.assertFalse(wp.backlog_review(self.root, cfg, fetch=self.fetch)["available"])
+
+    def test_off_when_zero(self):
+        cfg = self.setup_trello()
+        cfg["backlog_review"] = 0
+        self.assertFalse(wp.backlog_review(self.root, cfg, fetch=self.fetch)["available"])
+
+    def test_park_requires_reason_and_saves_state(self):
+        cfg = self.setup_trello()
+        sent = []
+        send = lambda m, path, params, creds: sent.append((m, path, params)) or {}
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(io.StringIO()):
+                wp.backlog_act(self.root, cfg, "c2", "park", reason="  ", send=send)
+        self.assertEqual(sent, [])
+        r = wp.backlog_act(self.root, cfg, "c2", "park", reason="saving money first", send=send)
+        self.assertEqual(r["until"], "2027-03-03")          # 90 days after 2026-12-03
+        self.assertIn("saving money first", sent[0][2]["text"])
+        self.assertEqual(wp.load_backlog_state(self.root)["parked"]["c2"]["reason"], "saving money first")
+
+    def test_do_keep_archive(self):
+        cfg = self.setup_trello()
+        wp.save_backlog_state(self.root, {"parked": {"c1": {"until": "2026-12-01", "reason": "x"}}})
+        sent = []
+        send = lambda m, path, params, creds: sent.append((m, path, params)) or {}
+        fetch = lambda path, creds: {"name": "Home", "lists": [{"id": "l1", "name": "Backlog"}, {"id": "l2", "name": "To do"}]}
+        self.assertEqual(wp.backlog_act(self.root, cfg, "c1", "do", fetch=fetch, send=send)["moved_to"], "To do")
+        self.assertEqual(sent[-1], ("PUT", "cards/c1", {"idList": "l2", "pos": "bottom"}))
+        self.assertNotIn("c1", wp.load_backlog_state(self.root)["parked"])
+        wp.backlog_act(self.root, cfg, "c3", "do", due="2026-12-20", send=send)
+        self.assertEqual(sent[-1][2], {"due": "2026-12-20T12:00:00.000Z"})
+        wp.backlog_act(self.root, cfg, "c3", "keep", send=send)
+        self.assertEqual(sent[-1][1], "cards/c3/actions/comments")
+        wp.backlog_act(self.root, cfg, "c3", "archive", send=send)
+        self.assertEqual(sent[-1], ("PUT", "cards/c3", {"closed": "true"}))
+
+    def test_backlog_review_setting_validated(self):
+        self.configure()
+        self.run_cli("set", "backlog_review", "3")
+        self.assertIn("error", self.run_cli("set", "backlog_review", "-1", ok=False))
+        self.assertIn("error", self.run_cli("set", "backlog_review", "\"five\"", ok=False))
+        self.assertEqual(wp.load(self.root)["backlog_review"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
