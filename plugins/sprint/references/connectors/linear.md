@@ -31,12 +31,21 @@ Look for Linear tools in the session (names containing `Linear`, e.g. `get_issue
 Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's name (empty when unassigned), `--type` first label or "Issue", `--priority` priority name,
 `--tool-status` workflow state name, `--summary` 3–6 lines from the description and comments.
 
+## In-progress status
+
+- **Has it started?** The issue's workflow state `type`: `triage`, `backlog` or `unstarted` → not
+  started (move it); `started`, `completed` or `canceled` → leave it.
+- **Which status:** the team's workflow states (`list_issue_statuses` for the team) of type
+  `started`; the lowest `position` is usually the first one. Several (e.g. "In Progress" and "In
+  Review") → ask once, save with `statuses --in-progress`.
+- **Move:** `update_issue` with the state of the saved name.
+
 ## Writes
 
 Changing state, editing or commenting changes Linear: only on the person's go, each time. Log it.
 
-Two writes need no extra go, because the person already agreed to them
-([checklist.md](../checklist.md)): posting the item's requirements at start when they aren't all in
-the description (the description if editable, otherwise a comment headed "Requirements"), and a
-comment headed "Requirement changed:" or "Requirement added:" once the person decided a change.
-Log both.
+Three writes need no extra go, because the person already asked for them: moving a not-started
+issue to the in-progress status at `/sprint:start`; posting the item's requirements at start when
+they aren't all in the description (the description if editable, otherwise a comment headed
+"Requirements"); and a comment headed "Requirement changed:" or "Requirement added:" once the person
+decided a change ([checklist.md](../checklist.md)). Log each.

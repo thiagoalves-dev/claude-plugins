@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — 2026-12-17
+
+- **`/sprint:start` moves the item to in progress first**, without asking, when it hasn't started in
+  the tool (Jira status category `new`; Linear state type `triage`/`backlog`/`unstarted`). Items
+  already started, in review or done are left alone; a "not ready" state (Draft, Blocked) is asked
+  about first.
+- **The team's own status name**: `statuses.in_progress` in `.sprint.json` (`sprint.py statuses
+  --in-progress "<name>"`), found from the tool's workflow at `/sprint:connect` or the first start
+  (asked once when several fit), never guessed.
+
 ## 0.5.0 — 2026-12-10
 
 - **`/sprint:approve`** — only the person runs it (`disable-model-invocation`). It ticks 2.1000
