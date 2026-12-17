@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover -s plugins/sprint/tests"""
 import contextlib
+import subprocess
 import io
 import json
 import os
@@ -137,7 +138,7 @@ class ChecklistModel(unittest.TestCase):
             cl.close("1.3")
         self.assertEqual([e.key for e in cl.view()][0], "1.3.1")  # flagged first
         cl.close("3.1")
-        cl.close("4.1000")
+        cl.close("4.1000", note="code-review high + rules: 0 findings", commits={"api": "abc1234"})
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
@@ -191,7 +192,10 @@ class Phases(unittest.TestCase):
             cl.close("3.1.2.3")
         for k in ["3.1.1.1", "3.1.1.2", "3.1.1", "3.1.2.1", "3.1.2.2", "3.1.2.3", "3.1.2",
                   "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3", "3.1"]:
-            cl.close(k)
+            if cl.get(k).review:
+                cl.close(k, note="review high + rules: 0 findings", commits={"api": "abc1234"})
+            else:
+                cl.close(k)
         cl.close("3.2.1.1")
         self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/7 · Phase 3 0/7")
         with self.assertRaisesRegex(ChecklistError, "3.2.1"):
@@ -212,6 +216,34 @@ class Phases(unittest.TestCase):
             cl.close("4.1003")
         with self.assertRaises(ChecklistError):
             cl.add_testing_finding("x", "3.1.2.1")  # not a section 4 entry
+
+    def test_review_record(self):
+        cl = self.seeded()
+        cl.add_phase("Data model", "api")
+        with self.assertRaisesRegex(ChecklistError, "--note"):
+            cl.close("3.1.2.2")
+        with self.assertRaisesRegex(ChecklistError, "--note"):
+            cl.close("3.1.2.2", note="looked at it")  # no commit
+        with self.assertRaisesRegex(ChecklistError, "repo=sha"):
+            cl.close("3.1.2.2", note="x", commits={"api": "not-a-sha"})
+        with self.assertRaisesRegex(ChecklistError, "mandatory"):
+            cl.close("3.1.2.2", na=True)  # every review, code included, is never n/a
+        e = cl.close("3.1.2.2", note="code-review high + rules (CLAUDE.md): 0 findings",
+                     commits={"api": "653ada2"})
+        self.assertEqual(e.record, {"note": "code-review high + rules (CLAUDE.md): 0 findings",
+                                    "commits": {"api": "653ada2"}})
+        again = Checklist.parse(cl.render()).get("3.1.2.2")
+        self.assertEqual((again.record, again.base_text), (e.record, "Code review run; every finding fixed"))
+        cl.reopen("3.1.2.2")
+        self.assertEqual((cl.get("3.1.2.2").text, cl.get("3.1.2.2").record),
+                         ("Code review run; every finding fixed", None))
+
+    def test_stale_final_reviews(self):
+        cl = self.seeded()
+        cl.close("4.1000", note="code-review high", commits={"api": "aaaaaaa", "web": "bbbbbbb"})
+        cl.close("4.1001", note="security-review", commits={"api": "aaaaaaa"})
+        self.assertEqual(cl.stale_reviews({"api": "aaaaaaa111", "web": "bbbbbbb222"}), [cl.get("4.1001")])
+        self.assertEqual([e.key for e in cl.stale_reviews({"api": "ccccccc"})], ["4.1000", "4.1001"])
 
     def test_security_reviews_are_never_na(self):
         cl = self.seeded()
@@ -430,7 +462,7 @@ class Cli(unittest.TestCase):
         self.assertIn("3.1", err)
         self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
         self.C("check", "done", "PROJ-1", "3.1")
-        code, out, _ = self.C("check", "done", "PROJ-1", "4.1000")
+        code, out, _ = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review high: 0 findings", "--commit", "api=abc1234")
         self.assertEqual(json.loads(out)["summary"], "15 items · 2 done · 13 left · 13%")
         item = json.loads(self.C("show", "PROJ-1")[1])
         self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
@@ -627,6 +659,42 @@ class Cli(unittest.TestCase):
         self.assertIn("- Worktree: web → /w/web-PROJ-1", status)
         self.C("repo", "drop", "PROJ-1", "--repo", "api")
         self.assertNotIn("clean up", self.C("sessions")[1])
+
+    def test_review_cli(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t")
+        self.assertEqual(json.loads(self.C("review-config")[1]), {"level": "high", "rules": []})
+        self.assertEqual(self.C("review-config", "--level", "huge")[0], 1)
+        r = json.loads(self.C("review-config", "--level", "medium", "--add-rule", "policies/pr.md")[1])
+        self.assertEqual(r, {"level": "medium", "rules": ["policies/pr.md"]})
+        (Path(self.root) / "policies").mkdir()
+        (Path(self.root) / "policies/pr.md").write_text("No comments.\n")
+        repo, g = self.git_repo("apirepo")
+        (repo / "CLAUDE.md").write_text("rules\n")
+        (repo / ".ai").mkdir()
+        (repo / ".ai/style.md").write_text("style\n")
+        self.C("repo", "add", "PROJ-1", "--repo", "api", "--base", "main", "--worktree", str(repo))
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        ctx = json.loads(self.C("review-context", "PROJ-1")[1])
+        self.assertEqual(ctx["skills"], ["/code-review medium", "/security-review"])
+        self.assertEqual(ctx["repos"][0]["head"], head)
+        self.assertEqual(ctx["repos"][0]["rule_files"], [str(repo / "CLAUDE.md"), str(repo / ".ai/style.md")])
+        self.assertEqual(ctx["company_rules"], [{"path": str(Path(self.root).resolve() / "policies/pr.md"), "exists": True}])
+        # final review: only on every repo's current HEAD
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review medium",
+                              "--commit", "api=abc1234")
+        self.assertEqual(code, 1)
+        self.assertIn("latest commit", err)
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review medium + rules: 0",
+                              "--commit", f"api={head[:7]}")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(self.C("reviews", "PROJ-1")[1])["stale"], [])
+        (repo / "a.txt").write_text("later\n"); g("commit", "-qam", "later")
+        self.assertEqual(json.loads(self.C("reviews", "PROJ-1")[1]), {"stale": ["4.1000"], "reopened": False})
+        self.assertTrue(json.loads(self.C("reviews", "PROJ-1", "--reopen")[1])["reopened"])
+        item = json.loads(self.C("show", "PROJ-1")[1])
+        self.assertIn("- [ ] 4.1000 Final code review of the whole change\n", item["sections"]["Checklist"])
+        self.assertIn("reopened 4.1000 (a commit landed after the review)", item["sections"]["Log"])
 
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")

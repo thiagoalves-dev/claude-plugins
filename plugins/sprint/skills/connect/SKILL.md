@@ -39,6 +39,9 @@ configured, with which settings, and whether its session connector answers (chec
    Then the in-progress status: find it as "In-progress status" in the connector file says (the
    team's names differ: "In Progress", "In Development", "Doing"…); one candidate → confirm it,
    several → ask which one; save with `SPRINT statuses --in-progress "<name>"`.
+   Then the reviews: the `/code-review` level (default high) and the company rule files every review
+   checks against (PR policy, platform rules, the security-sensitive definition…), found in the
+   project's own docs: `SPRINT review-config --level <level> --add-rule <path>` for each, on the go.
    Then the local environments: for each work repo whose docs describe a setup (containers, a
    database, installs, a dev server), propose its `setup` and `teardown` commands (placeholders
    `{id}`, `{repo}`, `{worktree}`, `{branch}`, `{base}`) and, on the go, write them under

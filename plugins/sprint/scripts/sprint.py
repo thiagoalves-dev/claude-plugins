@@ -45,7 +45,16 @@
                                           commits each worktree is behind its base (or REF)
   env ID setup|teardown [--repo R]        the project's local-environment commands per repo,
                                           placeholders filled (runs nothing)
-  check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
+  check done ID N [--note TEXT --commit REPO=SHA...] | check na ID N | check reopen ID N
+  check edit ID N TEXT                    a review step (code / security, phase or final) is ticked
+                                          only with --note (skills, level, rules, findings) and a
+                                          --commit per repo reviewed; final reviews need every
+                                          repo's current HEAD
+  review-config [--level L] [--add-rule PATH] [--drop-rule PATH]
+                                          /code-review level (default high) and company rule files
+  review-context [ID]                     everything a review checks against: level, each repo's
+                                          HEAD and rule files, company rules, Standards, Requirements
+  reviews ID [--reopen]                   ticked final reviews made stale by a later commit
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
   statuses [--in-progress NAME]           show or set the tool's status names this project uses
@@ -81,7 +90,7 @@ from sprintlib import connectors  # noqa: E402
 from sprintlib import repos as repolib  # noqa: E402
 from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
 from sprintlib.item import CLOSED, EMPTY, FormatError, Item  # noqa: E402
-from sprintlib.project import NoProject, NoSprint, Project, stamp  # noqa: E402
+from sprintlib.project import REVIEW_LEVELS, NoProject, NoSprint, Project, stamp  # noqa: E402
 from sprintlib.status import (render_status, session_rows, sessions_table, write_index,  # noqa: E402
                               write_status)
 
@@ -451,8 +460,19 @@ def cmd_check(proj, a):
         elif a.action in ("done", "na", "reopen"):
             if len(a.args) != 1:
                 fail(f"check {a.action} needs one entry number")
-            e = (cl.reopen(a.args[0]) if a.action == "reopen"
-                 else cl.close(a.args[0], na=a.action == "na"))
+            if a.action == "reopen":
+                e = cl.reopen(a.args[0])
+            else:
+                commits = kv(a.commit) if a.commit else {}
+                target = cl.get(a.args[0])
+                if a.action == "done" and target.final_review:
+                    heads = current_heads(item)
+                    wrong = [f"{r} is at {h[:12]}" for r, h in heads.items()
+                             if not commits.get(r) or not (h.startswith(commits[r]) or commits[r].startswith(h))]
+                    if wrong:
+                        fail(f"{target.key} reviews the whole change on the latest commit of every repo: "
+                             + "; ".join(wrong) + " — review that and pass it with --commit")
+                e = cl.close(a.args[0], na=a.action == "na", note=a.note or "", commits=commits)
             verb = {"done": "ticked", "na": "marked n/a", "reopen": "reopened"}[a.action]
             line, res = f"Checklist: {verb} {e.key} {e.text}", {"entry": e.to_dict()}
         else:  # edit
@@ -539,6 +559,72 @@ def cmd_size(proj, a):
         over.append(f"{res['files']} files > {lim['max_files']}")
     out({**res, "max_lines": lim["max_lines"], "max_files": lim["max_files"],
          "within_limits": not over, "over": over})
+
+
+def current_heads(item: Item) -> dict:
+    """{repo: HEAD sha} for every repo of the item whose worktree is on disk."""
+    return {r.repo: h for r in repolib.parse(item) for h in [repolib.head(r)] if h}
+
+
+RULE_FILES = ("CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/pull_request_template.md")
+
+
+def cmd_review_config(proj, a):
+    cur = dict(proj.config.get("review") or {})
+    if a.level is not None:
+        if a.level not in REVIEW_LEVELS:
+            fail(f"level must be one of: {', '.join(REVIEW_LEVELS)}")
+        cur["level"] = a.level
+    rules = list(cur.get("rules") or [])
+    for r in a.add_rule or []:
+        if r not in rules:
+            rules.append(r)
+    for r in a.drop_rule or []:
+        if r not in rules:
+            fail(f"{r} isn't in the review rules")
+        rules.remove(r)
+    if a.add_rule or a.drop_rule:
+        cur["rules"] = rules
+    if cur != (proj.config.get("review") or {}):
+        proj.config["review"] = cur
+        proj.save_config()
+    out(proj.review)
+
+
+def cmd_review_context(proj, a):
+    item = load(proj, resolve(proj, a.id))
+    cfg = proj.review
+    repos_out = []
+    for r in repolib.parse(item):
+        p = r.path()
+        files = [str(p / f) for f in RULE_FILES if p and (p / f).is_file()]
+        if p and (p / ".ai").is_dir():
+            files += sorted(str(f) for f in (p / ".ai").rglob("*.md"))
+        repos_out.append({"repo": r.repo, "worktree": str(p) if p else "", "base": r.base,
+                          "head": repolib.head(r), "rule_files": files})
+    company = []
+    for r in cfg["rules"]:
+        path = Path(os.path.expanduser(r))
+        path = path if path.is_absolute() else proj.root / path
+        company.append({"path": str(path), "exists": path.is_file()})
+    out({"id": item.id, "file": str(proj.find(item.id)[1]), "level": cfg["level"],
+         "skills": [f"/code-review {cfg['level']}", "/security-review"],
+         "repos": repos_out, "company_rules": company,
+         "standards": item.sections.get("Standards", "").strip(),
+         "requirements": item.sections.get("Requirements", "").strip()})
+
+
+def cmd_reviews(proj, a):
+    item = load(proj, a.id)
+    cl = checklist_of(item)
+    stale = cl.stale_reviews(current_heads(item))
+    if a.reopen and stale:
+        for e in stale:
+            cl.reopen(e.key)
+            item.append("Log", f"- {stamp()} — Checklist: reopened {e.key} (a commit landed after the review).")
+        item.sections["Checklist"] = cl.render()
+        save(proj, item)
+    out({"stale": [e.key for e in stale], "reopened": bool(a.reopen and stale)})
 
 
 def cmd_statuses(proj, a):
@@ -685,6 +771,18 @@ def guard_block(proj: Project, item: Item) -> str:
     else:
         lines += ["", "Pull requests: each phase gets automated tests, code review, security review and "
                   "comment cleanup before its PR."]
+    rv = proj.review
+    lines += [f"Reviews (every code and security review, phase or final): the repo's own review tools, then "
+              f"/code-review {rv['level']} and /security-review, plus a check of the diff against the repo's "
+              "rule files, the company rules, the Standards, the Requirements and best practices "
+              "(`sprint.py review-context`). Each finding is a sub-entry; tick with --note and --commit."]
+    try:
+        stale = cl.stale_reviews(current_heads(item))
+    except Exception:  # noqa: BLE001
+        stale = []
+    if stale:
+        lines += ["⚠️ Final reviews made stale by a later commit, run them again: "
+                  + ", ".join(e.key for e in stale) + " (`sprint.py reviews <ID> --reopen`)."]
     lines += ["Findings inside a phase go into that phase; findings from the global Testing (section 4) "
               "go into a phase called Testing (`check finding`). Browser / manual tests run only on the "
               "person's go."]
@@ -758,7 +856,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen", "edit"])
     s.add_argument("id"); s.add_argument("args", nargs="*")
     s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
-    s.add_argument("--repo")
+    s.add_argument("--repo"); s.add_argument("--note"); s.add_argument("--commit", action="append")
+    s = sub.add_parser("review-config"); s.add_argument("--level")
+    s.add_argument("--add-rule", action="append"); s.add_argument("--drop-rule", action="append")
+    s = sub.add_parser("review-context"); s.add_argument("id", nargs="?")
+    s = sub.add_parser("reviews"); s.add_argument("id"); s.add_argument("--reopen", action="store_true")
     s = sub.add_parser("approve"); s.add_argument("id"); s.add_argument("--note")
     s = sub.add_parser("repo"); s.add_argument("action", choices=["add", "list", "drop"]); s.add_argument("id")
     for opt in ("repo", "base", "slug", "worktree", "branch"):
@@ -788,6 +890,7 @@ COMMANDS = {
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
     "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config, "statuses": cmd_statuses,
+    "review-config": cmd_review_config, "review-context": cmd_review_context, "reviews": cmd_reviews,
     "approve": cmd_approve, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
 }
 

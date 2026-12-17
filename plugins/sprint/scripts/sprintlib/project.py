@@ -12,6 +12,8 @@
       "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
                                                          # one stacked PR per phase, size limits
       "statuses": {"in_progress": "In Progress"},         # the tool's name for "work started"
+      "review": {"level": "high", "rules": ["policies/pr-policy.md"]},
+                                                         # /code-review level; company rule files
       "environments": {"api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}}
                                                          # per-repo local environment commands;
                                                          # {id} {repo} {worktree} {branch} {base}
@@ -54,6 +56,8 @@ DEFAULTS = {
 
 
 PR_DEFAULTS = {"stack": True, "max_lines": 400, "max_files": 15}
+REVIEW_DEFAULTS = {"level": "high", "rules": []}
+REVIEW_LEVELS = ("low", "medium", "high", "xhigh", "max", "ultra")
 
 
 class NoProject(RuntimeError):
@@ -121,6 +125,12 @@ class Project:
     def pull_requests(self) -> dict:
         cfg = dict(PR_DEFAULTS)
         cfg.update(self.config.get("pull_requests") or {})
+        return cfg
+
+    @property
+    def review(self) -> dict:
+        cfg = {"level": REVIEW_DEFAULTS["level"], "rules": []}
+        cfg.update(self.config.get("review") or {})
         return cfg
 
     def save_config(self) -> None:

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+- **Every code and security review runs the review skills, checked against the rules.** Each phase's
+  code and security review and the final ones run, in order: the repo's own review tools (a bot
+  review is extra input, never a replacement), `/code-review` at the configured level (default
+  high) and `/security-review`, plus a check of the diff against the repo's rule files, the company
+  rule files, the item's Standards and Requirements and best practices. New
+  [references/review.md](references/review.md).
+- **`review` settings** in `.sprint.json` (`level`, `rules`: company policy files), via
+  `sprint.py review-config`; `/sprint:connect` asks for them. `sprint.py review-context` lists
+  everything a review checks against (each repo's HEAD and rule files, company rules, Standards,
+  Requirements).
+- **A review tick records how it ran**: `check done … --note "<skills, level, rules, findings>"
+  --commit <repo>=<sha>` is required, and reviews can't be marked n/a.
+- **Final reviews run on the latest commit**: 4.1000 and 4.1001 need every repo's current HEAD,
+  never inherit a phase review, and go stale when a later commit lands (`sprint.py reviews
+  [--reopen]`, shown by `/sprint:status` and the hook).
+
 ## 0.6.0 — 2026-12-17
 
 - **`/sprint:start` moves the item to in progress first**, without asking, when it hasn't started in
