@@ -33,7 +33,7 @@ session, another machine) and pick up exactly where you left off.
 | `/sprint:connect [jira\|linear]` | Picks the tool, checks its session connector and helps connect it, asks for the settings, runs a test read and creates the current sprint folder |
 | `/sprint:status [ID]` | Syncs with the tool and shows this session's item: where it stopped and the next step. Say "let's continue my sprint" after a restart |
 | `/sprint:sessions` | Every item in progress across all sessions, linked to the tool, with a short status each |
-| `/sprint:start <ID>` | Fetches the item by id from the tool, creates its file and checklist, writes down its requirements (in the file and the tool) and the repos' standards, writes the plan in phases, and stops for your approval |
+| `/sprint:start <ID>` | Fetches the item by id from the tool, moves it to your team's in-progress status if it hasn't started, creates its file and checklist, writes down its requirements (in the file and the tool) and the repos' standards, writes the plan in phases, and stops for your approval |
 | `/sprint:approve [ID]` | **Only you run it** (the agent can't): approves the plan, creates the phases, then one worktree per repo on your go, with each repo's local environment set up |
 | `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): open entries, ⚠️ first; `all` shows every entry |
 
@@ -57,6 +57,7 @@ the work repo):
   "repos": "~/Coding",
   "worktree": "~/Coding/worktrees/{repo}-{id}",
   "branch": "{id}/{slug}",
+  "statuses": {"in_progress": "In Progress"},
   "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
   "environments": {
     "api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}
@@ -65,8 +66,9 @@ the work repo):
 ```
 
 Jira and Linear are read through the session's claude.ai connectors (Atlassian, Linear): no tokens
-to manage. Nothing is written to the tool, the work repo or GitHub without your go, except the
-item's requirements at start and "Requirement changed/added" comments after you decide a change.
+to manage. Nothing is written to the tool, the work repo or GitHub without your go, except moving a
+not-started item to your in-progress status at `/sprint:start`, the item's requirements at start
+and "Requirement changed/added" comments after you decide a change.
 
 ## Layout
 

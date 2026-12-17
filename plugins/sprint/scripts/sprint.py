@@ -48,6 +48,8 @@
   check done ID N | check na ID N | check reopen ID N | check edit ID N TEXT
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
+  statuses [--in-progress NAME]           show or set the tool's status names this project uses
+                                          (in_progress: where /sprint:start moves an item)
   pr-config [--stack yes|no] [--max-lines N] [--max-files N]
                                           show or change the pull-request settings
   checklist [ID] [--all] [--json] [--session S] [--cwd D]
@@ -539,6 +541,18 @@ def cmd_size(proj, a):
          "within_limits": not over, "over": over})
 
 
+def cmd_statuses(proj, a):
+    cur = dict(proj.config.get("statuses") or {})
+    if a.in_progress is not None:
+        name = " ".join(a.in_progress.split())
+        if not name:
+            fail("--in-progress needs a status name")
+        cur["in_progress"] = name
+        proj.config["statuses"] = cur
+        proj.save_config()
+    out(cur)
+
+
 def cmd_pr_config(proj, a):
     cur = dict(proj.config.get("pull_requests") or {})
     if a.stack is not None:
@@ -760,6 +774,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("which"); s.add_argument("--session"); s.add_argument("--cwd")
     sub.add_parser("hook")
     s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
+    s = sub.add_parser("statuses"); s.add_argument("--in-progress")
     s = sub.add_parser("pr-config"); s.add_argument("--stack")
     s.add_argument("--max-lines", type=int); s.add_argument("--max-files", type=int)
     return p
@@ -772,7 +787,7 @@ COMMANDS = {
     "set": cmd_set, "log": cmd_log, "decide": cmd_decide, "status": cmd_status,
     "sessions": cmd_sessions, "worktree": cmd_worktree, "render": cmd_render,
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
-    "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config,
+    "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config, "statuses": cmd_statuses,
     "approve": cmd_approve, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
 }
 

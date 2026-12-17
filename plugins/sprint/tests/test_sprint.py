@@ -508,6 +508,15 @@ class Cli(unittest.TestCase):
         self.assertEqual(json.loads(out)["progress"]["total"], 13)
         self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
 
+    def test_statuses(self):
+        self.setup_sprint()
+        self.assertEqual(json.loads(self.C("statuses")[1]), {})
+        self.assertEqual(json.loads(self.C("statuses", "--in-progress", "In  Development")[1]),
+                         {"in_progress": "In Development"})
+        cfg = json.loads((Path(self.root) / ".sprint.json").read_text())
+        self.assertEqual(cfg["statuses"], {"in_progress": "In Development"})
+        self.assertEqual(self.C("statuses", "--in-progress", " ")[0], 1)
+
     def test_phase_and_pr_config_cli(self):
         self.setup_sprint()
         self.C("add", "PROJ-1", "--title", "t")

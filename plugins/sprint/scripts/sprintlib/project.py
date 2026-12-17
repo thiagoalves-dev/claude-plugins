@@ -11,6 +11,7 @@
       "branch": "{id}/{slug}",                           # default branch name (repo docs win)
       "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
                                                          # one stacked PR per phase, size limits
+      "statuses": {"in_progress": "In Progress"},         # the tool's name for "work started"
       "environments": {"api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}}
                                                          # per-repo local environment commands;
                                                          # {id} {repo} {worktree} {branch} {base}

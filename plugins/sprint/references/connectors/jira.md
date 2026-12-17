@@ -44,13 +44,23 @@ Tickets are often handed out in a meeting or chat and left unassigned in Jira, s
 query can miss them. When the person names tickets as theirs, `/sprint:start` adds them; offer to
 assign them in Jira (a write, on their go) or to set a `filter`.
 
+## In-progress status
+
+- **Has it started?** The ticket's `status.statusCategory.key`: `new` → not started (move it);
+  `indeterminate` or `done` → leave it.
+- **Which status:** `getTransitionsForJiraIssue` on the ticket; the candidates are the transitions
+  whose target status has category `indeterminate`. Prefer the one the board puts first; several
+  that could fit (e.g. "In Progress" and "In Review") → ask once, save with `statuses --in-progress`.
+- **Move:** `transitionJiraIssue` with the transition whose target status name is the saved one.
+  Not offered from the current status → say so and leave it (some workflows need a step between).
+
 ## Writes
 
 Moving a status, editing, assigning or commenting changes Jira: only on the person's go for that
 exact action, each time. Log it afterwards.
 
-Two writes need no extra go, because the person already agreed to them
-([checklist.md](../checklist.md)): posting the item's requirements at start when they aren't all in
-the description (the description if editable, otherwise a comment headed "Requirements"), and a
-comment headed "Requirement changed:" or "Requirement added:" once the person decided a change.
-Log both.
+Three writes need no extra go, because the person already asked for them: moving a not-started
+ticket to the in-progress status at `/sprint:start`; posting the item's requirements at start when
+they aren't all in the description (the description if editable, otherwise a comment headed
+"Requirements"); and a comment headed "Requirement changed:" or "Requirement added:" once the person
+decided a change ([checklist.md](../checklist.md)). Log each.

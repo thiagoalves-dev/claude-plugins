@@ -1,5 +1,5 @@
 ---
-description: Start (or pick back up) one sprint item by its id — fetch it from the connected tool (Jira ticket, Linear issue…), create its file with the default checklist, write down its requirements (in the file and the tool) and the repos' standards, write the plan in phases, then stop and ask the person to approve it with /sprint:approve. Use when the person runs /sprint:start <ID>, says "let's start PROJ-123", "pick up ENG-9", or "work on <ID>".
+description: Start (or pick back up) one sprint item by its id — fetch it from the connected tool (Jira ticket, Linear issue…), move it to the team's in-progress status if it isn't there yet, create its file with the default checklist, write down its requirements (in the file and the tool) and the repos' standards, write the plan in phases, then stop and ask the person to approve it with /sprint:approve. Use when the person runs /sprint:start <ID>, says "let's start PROJ-123", "pick up ENG-9", or "work on <ID>".
 argument-hint: "<ID>"
 allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion
 ---
@@ -16,6 +16,15 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
    `references/connectors/<connector>.md`): title, type, priority, status, description, comments,
    attachments, links (related PRs, other items, documents). Not found → say so in the tool's words
    ("no Jira ticket PROJ-9"). Stop.
+   **Move it to in progress — the first thing, no go needed.** If the item hasn't started in the
+   tool (a to-do / backlog / unstarted status), move it to the project's in-progress status:
+   `SPRINT statuses` → `in_progress`. Not set → find it from the tool ("In-progress status" in the
+   connector file): one candidate → use it and save it (`SPRINT statuses --in-progress "<name>"`);
+   several → ask once which one this team uses, then save it. Teams name it differently ("In
+   Progress", "In Development", "Doing", "Started"…): always the saved name, never a guess. Already
+   started, in review or later → leave it. A pre-start state that means "not ready" (e.g. Draft,
+   Blocked) → say so and ask whether it can start; move it on the go. Say the move in one line and
+   log it with step 6.
 2. **File:** `SPRINT show <ID>`.
    - none → `SPRINT add <ID> …` with the mapping from the connector file (this creates the
      default checklist);
@@ -56,6 +65,5 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
 person approves it: show the plan and ask them to run **`/sprint:approve`** (the agent can't run
 it). Changes they ask for go into the plan first, then ask again.
 
-Moving the item's status in the tool (e.g. to In Progress) is a write: offer it, never do it
-without the go. Close with the item, the checklist counts, the plan, and
+Other status moves in the tool are writes: offer them, never do them without the go. Close with the item, the checklist counts, the plan, and
 `❓ Approve the plan with /sprint:approve?`

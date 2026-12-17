@@ -36,6 +36,9 @@ configured, with which settings, and whether its session connector answers (chec
    `gh auth login` (the person runs it); every phase's PR is opened with it. Ask for the PR settings
    too (defaults: stacked PRs, about 400 lines and 15 files per PR; the project's or company's own
    rules win) and save them with `SPRINT pr-config --stack yes|no --max-lines N --max-files N`.
+   Then the in-progress status: find it as "In-progress status" in the connector file says (the
+   team's names differ: "In Progress", "In Development", "Doing"…); one candidate → confirm it,
+   several → ask which one; save with `SPRINT statuses --in-progress "<name>"`.
    Then the local environments: for each work repo whose docs describe a setup (containers, a
    database, installs, a dev server), propose its `setup` and `teardown` commands (placeholders
    `{id}`, `{repo}`, `{worktree}`, `{branch}`, `{base}`) and, on the go, write them under
