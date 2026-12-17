@@ -336,6 +336,17 @@ class BacklogTest(Base):
         self.assertIn("saving money first", sent[0][2]["text"])
         self.assertEqual(wp.load_backlog_state(self.root)["parked"]["c2"]["reason"], "saving money first")
 
+    def test_park_indefinitely(self):
+        cfg = self.setup_trello()
+        sent = []
+        send = lambda m, path, params, creds: sent.append((m, path, params)) or {}
+        r = wp.backlog_act(self.root, cfg, "c2", "park", reason="not now", until="never", send=send)
+        self.assertIsNone(r["until"])
+        self.assertIn("until further notice", sent[0][2]["text"])
+        with mock.patch.dict(os.environ, {"WEEKLY_PLANNING_TODAY": "2030-01-01"}):
+            titles = [c["title"] for c in wp.backlog_review(self.root, cfg, fetch=self.fetch)["review"]]
+        self.assertNotIn("Buy a desk", titles)
+
     def test_do_keep_archive(self):
         cfg = self.setup_trello()
         wp.save_backlog_state(self.root, {"parked": {"c1": {"until": "2026-12-01", "reason": "x"}}})

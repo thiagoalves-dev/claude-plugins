@@ -31,7 +31,8 @@ free gaps and work blocks, the overlap check, the to-do list and Trello cards fo
                                       apply one decision on a backlog card (after the person's go):
                                       do (--due D sets a date, else moves it to the board's to-do list),
                                       keep (comment; back to the end of the line), park (--reason is
-                                      required; --until defaults to 90 days; comment + state file),
+                                      required; --until defaults to 90 days, `never` = until the
+                                      person says otherwise; comment + state file),
                                       archive (closes the card)
 
 Global: -C DIR runs as if started in DIR. Output is JSON. WEEKLY_PLANNING_TODAY overrides today.
@@ -532,7 +533,7 @@ def backlog_review(root: Path, cfg: dict, fetch=trello_get) -> dict:
             if age > 90:
                 info["untouched_90d"] += 1
             p = parked.get(c["id"])
-            if p and dt.date.fromisoformat(p["until"]) > now:
+            if p and (p["until"] is None or dt.date.fromisoformat(p["until"]) > now):
                 info["parked"] += 1
                 continue
             card = {"id": c["id"], "title": c["name"], "board": b["name"], "last_activity": last.isoformat(),
@@ -558,17 +559,22 @@ def backlog_act(root: Path, cfg: dict, card: str, action: str, reason: Optional[
     if action == "park":
         if not (reason or "").strip():
             die("park needs a reason (--reason), e.g. \"saving money first\"")
-        try:
-            end = dt.date.fromisoformat(until) if until else now + dt.timedelta(days=90)
-        except ValueError:
-            die(f"bad --until {until!r}, expected YYYY-MM-DD")
-        if end <= now:
-            die("--until must be a future date")
+        if until == "never":            # parked until the person says otherwise
+            end = None
+        else:
+            try:
+                end = dt.date.fromisoformat(until) if until else now + dt.timedelta(days=90)
+            except ValueError:
+                die(f"bad --until {until!r}, expected YYYY-MM-DD or never")
+            if end <= now:
+                die("--until must be a future date")
+        when = f"until {end.isoformat()}" if end else "until further notice"
         send("POST", f"cards/{card}/actions/comments",
-             {"text": f"🅿️ Parked until {end.isoformat()}: {reason.strip()}"}, creds)
-        parked[card] = {"until": end.isoformat(), "reason": reason.strip(), "since": now.isoformat()}
+             {"text": f"🅿️ Parked {when}: {reason.strip()}"}, creds)
+        until_s = end.isoformat() if end else None
+        parked[card] = {"until": until_s, "reason": reason.strip(), "since": now.isoformat()}
         save_backlog_state(root, state)
-        return {"card": card, "action": "park", "until": end.isoformat(), "reason": reason.strip()}
+        return {"card": card, "action": "park", "until": until_s, "reason": reason.strip()}
     if action == "keep":
         send("POST", f"cards/{card}/actions/comments",
              {"text": f"Kept in the backlog ({now.isoformat()}, weekly review)"}, creds)

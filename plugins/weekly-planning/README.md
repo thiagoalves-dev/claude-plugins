@@ -71,7 +71,7 @@ named Backlog** (it needs Trello as a source of the [`todo`](../todo) plugin). Y
 | Decision | What happens on Trello |
 |---|---|
 | **Do** | A due date (it shows up in that week's free time), or moved to the board's to-do list |
-| **Park** | A comment with **your reason** and a date to look again (default 90 days); it stays out of the review until then. No reason, no park |
+| **Park** | A comment with **your reason** and a date to look again (default 90 days, or none: until you say otherwise); it stays out of the review until then. No reason, no park |
 | **Keep** | A comment; it goes back to the end of the line |
 | **Archive** | The card is archived |
 
