@@ -81,7 +81,8 @@ everything): the defaults that happen every week are noise here. In this order:
    its reason. For each, one suggested decision:
    - **Do** — a date (it then shows up in a week's free time) or move to the board's to-do list;
    - **Park** — waiting for something specific; **only with the person's reason** in a few words
-     (never invent one), and a date to look again (default 90 days);
+     (never invent one), and a date to look again (default 90 days; `--until never` when the person says
+     it waits until they say so);
    - **Keep** — still wanted, no plan yet; goes back to the end of the line;
    - **Archive** — no longer wanted.
    The person answers per card ("1 do 12-20, 2 park saving money, 3 archive"). A card with no
@@ -107,7 +108,7 @@ the connector and run `WP check` against the other events once more.
 
 Then apply the backlog decisions the person gave, one call each:
 `WP backlog-act <card id> do --due <date>` (or `do` alone to move it to the to-do list),
-`keep`, `park --reason "<their words>" [--until <date>]`, `archive`. Parking without a reason is
+`keep`, `park --reason "<their words>" [--until <date>|never]`, `archive`. Parking without a reason is
 refused. Nothing else on Trello changes.
 
 ## 7. Wrap

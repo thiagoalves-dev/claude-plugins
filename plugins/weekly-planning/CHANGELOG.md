@@ -6,7 +6,7 @@
   setting, default 5; 0 = off) Trello cards with the oldest activity, from the Backlog list of every
   board the token can open. Only when Trello is a source of the `todo` plugin.
 - Each card gets a decision, applied in Commit with the new `backlog-act`: do (a due date, or moved
-  to the board's to-do list), park (needs a reason; date to look again, default 90 days), keep,
+  to the board's to-do list), park (needs a reason; date to look again, default 90 days, or `never`), keep,
   archive. Parked cards are kept in `.weekly-planning-backlog.json` and skipped until their date.
 - New `backlog` command.
 

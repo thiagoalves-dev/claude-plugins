@@ -40,8 +40,8 @@ whose due date is on or before the week's Sunday and not marked complete.
 **Backlog review.** `backlog` runs only when `.todo.json` has Trello on and `backlog_review` > 0.
 It lists every open board the token can open (`members/me/boards`), keeps those with a list named
 `Backlog` (case-insensitive), and sorts their cards by `dateLastActivity`, oldest first. Parked cards
-(`.weekly-planning-backlog.json`) are skipped until their `until` date, then come back with
-`park_ended`. `backlog-act` is the only Trello write in the plugin: a comment (park, keep), `due` or
+(`.weekly-planning-backlog.json`) are skipped until their `until` date (`null` = parked until the person says otherwise), then come
+back with `park_ended`. `backlog-act` is the only Trello write in the plugin: a comment (park, keep), `due` or
 `idList` (do: the board's first list named "To do"/"Todo"), or `closed` (archive). Park refuses an
 empty reason. A comment updates the card's activity, so a kept card goes to the end of the line.
 
