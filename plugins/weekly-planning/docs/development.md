@@ -1,7 +1,7 @@
 # weekly-planning — development
 
 ```
-scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, map, check, todo, trello
+scripts/weekly_planning.py     stdlib CLI: settings, instructions, weeks, plan, map, check, todo, trello, backlog
 skills/run/SKILL.md            /weekly-planning:run
 skills/config/SKILL.md         /weekly-planning:config
 tests/test_weekly_planning.py  python3 -m unittest discover -s plugins/weekly-planning/tests
@@ -37,5 +37,13 @@ else `WEEKLY_PLANNING_TODO`.
 **Trello.** Read-only REST calls with the configured env file; all lists of each board, open cards
 whose due date is on or before the week's Sunday and not marked complete.
 
-**Testing.** `WEEKLY_PLANNING_TODAY=YYYY-MM-DD` fixes "today"; `trello_week(..., fetch=)` takes a
-fake fetcher.
+**Backlog review.** `backlog` runs only when `.todo.json` has Trello on and `backlog_review` > 0.
+It lists every open board the token can open (`members/me/boards`), keeps those with a list named
+`Backlog` (case-insensitive), and sorts their cards by `dateLastActivity`, oldest first. Parked cards
+(`.weekly-planning-backlog.json`) are skipped until their `until` date, then come back with
+`park_ended`. `backlog-act` is the only Trello write in the plugin: a comment (park, keep), `due` or
+`idList` (do: the board's first list named "To do"/"Todo"), or `closed` (archive). Park refuses an
+empty reason. A comment updates the card's activity, so a kept card goes to the end of the line.
+
+**Testing.** `WEEKLY_PLANNING_TODAY=YYYY-MM-DD` fixes "today"; `trello_week(..., fetch=)`, `backlog_review(..., fetch=)`
+and `backlog_act(..., fetch=, send=)` take fakes.

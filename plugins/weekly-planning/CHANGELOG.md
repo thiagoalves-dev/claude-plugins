@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-12-17
+
+- **Backlog review:** the Map gets a sixth part, "From the backlog": the `backlog_review` (new
+  setting, default 5; 0 = off) Trello cards with the oldest activity, from the Backlog list of every
+  board the token can open. Only when Trello is a source of the `todo` plugin.
+- Each card gets a decision, applied in Commit with the new `backlog-act`: do (a due date, or moved
+  to the board's to-do list), park (needs a reason; date to look again, default 90 days), keep,
+  archive. Parked cards are kept in `.weekly-planning-backlog.json` and skipped until their date.
+- New `backlog` command.
+
 ## 0.3.0 — 2026-12-15
 
 - The run has seven named steps: Setup, Gather, Anchor, Map, Shape, Commit, Wrap.

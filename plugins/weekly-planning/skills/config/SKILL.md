@@ -28,7 +28,11 @@ project root. Change it only through `WP set` and `WP instructions`; never edit 
 4. **The Map** (`WP map`): `map_windows` (where free time is looked for, per day, e.g.
    `WP set map_windows '{"mon": {"start": "10:00", "end": "20:00"}, "sat": {"start": "10:00", "end": "14:00"}}'`;
    empty = the workdays' windows) and `min_free_minutes` (shorter free ranges are left out).
-5. **Instructions** are plain text the planning run follows in order. Keep each one a single,
+5. **The backlog review**: `backlog_review` is how many Trello backlog cards each run brings up,
+   oldest first (default 5; `0` turns it off). It works only when Trello is a source of the `todo`
+   plugin (`.todo.json`) and reads every board the Trello token can open that has a list named
+   Backlog.
+6. **Instructions** are plain text the planning run follows in order. Keep each one a single,
    self-contained ask ("Read utils/schedule.md and follow its rules", "Check the journal entries
    of the last two weeks and list patterns to plan around"). Paths are relative to the project.
 
