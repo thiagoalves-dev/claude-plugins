@@ -112,12 +112,12 @@ work left.
 ### 3. Phases · 0/3 done
 
 - ⏳ **Phase 1 (api): session timeout setting** — built and checked, waiting on PR review
-- ███░░░░ **Phase 2 (web): expired-token response** — 3/8
+- ███░░░░ **Phase 2 (web): expired-token response** — 3/9
   - [ ] `3.2.1.2` Building › Escape the redirect URL ← 3.2.2.3
   - [ ] `3.2.2.3` Testing › Security review run; every finding fixed
   - [ ] `3.2.3.1` Closing › Unneeded comments removed, tests run again
   - …
-- ░░░░░░░ **Phase 3 (web): remember-me copy** — 0/7 · not started
+- ░░░░░░░ **Phase 3 (web): remember-me copy** — 0/8 · not started
 
 ### 4. Testing · 0/5
 …
@@ -146,6 +146,7 @@ The file itself:
     - [x] 3.1.3.1 Unneeded comments removed, tests run again
     - [x] 3.1.3.2 Size checked against the limits; stacked PR opened
     - [x] 3.1.3.3 PR review comments resolved
+    - [x] 3.1.3.4 PR merged (closes the phase)
 - [ ] 3.2 Phase 2 (web): expired-token response
   - [ ] 3.2.1 Building
     - [x] 3.2.1.1 Built

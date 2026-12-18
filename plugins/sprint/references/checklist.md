@@ -123,11 +123,14 @@ files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"
 |---|---|
 | 3.N.1 Building | 3.N.1.1 built |
 | 3.N.2 Testing | 3.N.2.1 automated tests pass · 3.N.2.2 code review · 3.N.2.3 security review (mandatory, never n/a) |
-| 3.N.3 Closing | 3.N.3.1 unneeded comments removed, tests run again · 3.N.3.2 size check, stacked PR opened · 3.N.3.3 PR review comments resolved |
+| 3.N.3 Closing | 3.N.3.1 unneeded comments removed, tests run again · 3.N.3.2 size check, stacked PR opened · 3.N.3.3 PR review comments resolved · 3.N.3.4 PR merged (the last step: it closes the phase) |
 
 - **Findings inside a phase stay in that phase:** each becomes a fix in its Building, tied to the step
   that found it: `SPRINT check add <ID> 3.N.1 "<fix>" --from 3.N.2.3`. A PR review comment:
   `--from 3.N.3.3`. The step can't be ticked until its fixes are done.
+- **A phase closes only when its PR is merged** (3.N.3.4): the person merges it (or the repo's
+  process does); sync or `check reconcile` ticks it once `gh` shows it merged. Until then it can wait
+  (`check wait … --on "merge"`).
 - **Findings from the global Testing (section 4)** go into a phase called **Testing**:
   `SPRINT check finding <ID> "<fix>" --from 4.1003 --repo <repo>` adds the fix to the open Testing phase, creating
   it (with its own tests, reviews and stacked PR) when there is none. The section 4 entry stays open

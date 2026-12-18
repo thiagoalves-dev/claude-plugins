@@ -172,14 +172,14 @@ class Phases(unittest.TestCase):
         self.assertEqual((cl.get("3.2").text, created), ("Phase 2 (web): Testing", True))
         self.assertFalse(cl.add_testing_finding("Fix the time", "4.1003", "web")[1])
         self.assertTrue(cl.add_testing_finding("Fix the API", "4.1003", "api")[1])  # per repo
-        self.assertEqual(cl.phase_line(), "Phase 1 0/7 · Phase 2 0/9 · Phase 3 0/8")  # fixes count
+        self.assertEqual(cl.phase_line(), "Phase 1 0/8 · Phase 2 0/10 · Phase 3 0/9")  # fixes count
 
     def test_phase_groups_and_line(self):
         cl = self.seeded()
         made = cl.add_phase("Data model")
         self.assertEqual([e.key for e in made],
                          ["3.1", "3.1.1", "3.1.1.1", "3.1.2", "3.1.2.1", "3.1.2.2", "3.1.2.3",
-                          "3.1.3", "3.1.3.1", "3.1.3.2", "3.1.3.3"])
+                          "3.1.3", "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3.4"])
         self.assertEqual(made[0].text, "Phase 1: Data model")
         self.assertEqual([made[i].text for i in (1, 3, 7)], ["Building", "Testing", "Closing"])
         self.assertEqual(made[6].text, "Security review run; every finding fixed")
@@ -192,13 +192,13 @@ class Phases(unittest.TestCase):
         with self.assertRaisesRegex(ChecklistError, "3.1.1.2"):
             cl.close("3.1.2.3")
         for k in ["3.1.1.1", "3.1.1.2", "3.1.1", "3.1.2.1", "3.1.2.2", "3.1.2.3", "3.1.2",
-                  "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3", "3.1"]:
+                  "3.1.3.1", "3.1.3.2", "3.1.3.3", "3.1.3.4", "3.1.3", "3.1"]:
             if cl.get(k).review:
                 cl.close(k, note="review high + rules: 0 findings", commits={"api": "abc1234"})
             else:
                 cl.close(k)
         cl.close("3.2.1.1")
-        self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/7 · Phase 3 0/7")
+        self.assertEqual(cl.phase_line(), "Phase 1 ✅ · Phase 2 1/8 · Phase 3 0/8")
         with self.assertRaisesRegex(ChecklistError, "3.2.1"):
             cl.close("3.2")
         self.assertEqual(Checklist.parse(cl.render()).phase_line(), cl.phase_line())
@@ -300,11 +300,15 @@ class Drift(unittest.TestCase):
         cl.close("3.1.1"); cl.close("3.1.2")
         w = cl.wait("3.1.3.3", "PR review")
         self.assertEqual(w.text, "⏳ (on PR review) PR review comments resolved")
+        self.assertEqual(cl.phase_line(), "Phase 1 7/9 (1 waiting)")  # the merge is open work
+        cl.wait("3.1.3.4", "PR review")
         self.assertEqual(cl.phase_line(), "Phase 1 done, waiting on PR review")
         p = cl.progress()
-        self.assertEqual((p["waiting"], p["open"]), (1, p["total"] - p["done"] - 1))
-        self.assertIn(" · 1 waiting · ", cl.summary())
+        self.assertEqual((p["waiting"], p["open"]), (2, p["total"] - p["done"] - 2))
+        self.assertIn(" · 2 waiting · ", cl.summary())
         cl.close("3.1.3.3")
+        cl.wait("3.1.3.4", "merge")
+        self.assertEqual(cl.phase_line(), "Phase 1 done, waiting on merge")
         self.assertEqual(cl.get("3.1.3.3").text, "PR review comments resolved")  # marker gone once done
 
     def test_duplicate_of_a_phase_step(self):
@@ -330,7 +334,7 @@ class Drift(unittest.TestCase):
         self.assertIn("PR #42 is merged", got["3.1.5"].evidence)
         self.assertIn("already in ## Decisions", got["3.1.6"].evidence)
         self.assertIn("3.1.4 records it", got["3.1.1.1"].evidence)
-        self.assertTrue(got["3.1.3.2"].strong and got["3.1.3.3"].strong)  # PR exists / merged
+        self.assertTrue(got["3.1.3.2"].strong and got["3.1.3.3"].strong and got["3.1.3.4"].strong)  # PR exists / merged
         self.assertFalse(got["3.1.7"].strong)
         self.assertNotIn("3.1.8", got)
         self.assertNotIn("3.1.2.1", got)  # no proof the tests ran
@@ -364,9 +368,9 @@ class Drift(unittest.TestCase):
         self.assertIn("### ⚠️ Needs you", out)
         self.assertIn("- [ ] `1.1.1` ⚠️ Where is the design?", out)
         self.assertIn("### 2. Planning · 1/2", out)
-        self.assertIn("**Phase 1 (app): Widget runner** — 1/7", out)
+        self.assertIn("**Phase 1 (app): Widget runner** — 1/8", out)
         self.assertIn("`3.1.2.1` Testing › Automated tests pass", out)
-        self.assertIn("**Phase 2: Second** — 0/7 · not started", out)
+        self.assertIn("**Phase 2: Second** — 0/8 · not started", out)
         self.assertNotIn("3.2.1.1", out)  # a later phase stays one line
         full = "\n".join(render_view(cl, everything=True))
         self.assertIn("    - [x] `3.1.1.1` Built", full)
@@ -681,9 +685,9 @@ class Cli(unittest.TestCase):
         self.assertIn("Plan approved by the person", json.loads(self.C("show", "PROJ-1")[1])["sections"]["Decisions"])
         code, out, err = self.C("check", "phase", "PROJ-1", "Data", "model")
         self.assertEqual(code, 0, err)
-        self.assertEqual(len(json.loads(out)["steps"]), 10)
+        self.assertEqual(len(json.loads(out)["steps"]), 11)
         self.C("bind", "PROJ-1", "--session", "s")
-        self.assertIn("**Phase 1: Data model** — 0/7", self.C("checklist", "PROJ-1")[1])
+        self.assertIn("**Phase 1: Data model** — 0/8", self.C("checklist", "PROJ-1")[1])
         code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1004")
         self.assertEqual(code, 0, err)
         r = json.loads(out)
@@ -833,15 +837,15 @@ class Cli(unittest.TestCase):
         # the drift shows in the hook, blocks log, and reconcile ticks it
         self.C("bind", "PROJ-1", "--session", "s")
         ctx = self.hook(json.dumps({"session_id": "s", "cwd": self.root}))
-        self.assertIn("look finished but are open (3.1.1.1, 3.1.1.2)", ctx)
+        self.assertIn("look finished but are open (3.1.1.1, 3.1.1.2, 3.1.3.4)", ctx)
         code, _, err = self.C("log", "PROJ-1", "Stopped", "--stopped", "x")
         self.assertEqual(code, 1)
         self.assertIn("check reconcile PROJ-1", err)
         self.assertEqual(self.C("log", "PROJ-1", "Stopped", "--ack-open")[0], 0)
         cands = json.loads(self.C("check", "reconcile", "PROJ-1", "--offline")[1])["candidates"]
-        self.assertEqual([c["id"] for c in cands], ["3.1.1.1", "3.1.1.2"])
+        self.assertEqual([c["id"] for c in cands], ["3.1.1.1", "3.1.1.2", "3.1.3.4"])
         r = json.loads(self.C("check", "reconcile", "PROJ-1", "--offline", "--apply", "all")[1])
-        self.assertEqual([t["id"] for t in r["ticked"]], ["3.1.1.1", "3.1.1.2", "3.1.1"])
+        self.assertEqual([t["id"] for t in r["ticked"]], ["3.1.1.1", "3.1.1.2", "3.1.3.4", "3.1.1"])
         self.assertEqual(self.C("log", "PROJ-1", "Stopped")[0], 0)
         # waiting
         r = json.loads(self.C("check", "wait", "PROJ-1", "3.1.3.3", "--on", "PR review")[1])

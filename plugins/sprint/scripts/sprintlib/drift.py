@@ -162,7 +162,7 @@ def find(cl: Checklist, decisions: str, probe: Probe) -> List[Candidate]:
                     review_hint if review else "")
             if key == "pr opened" and opened:
                 hit(t, f"PR {opened[0]} exists", True)
-            if key == "review comments resolved" and merged:
+            if key in ("review comments resolved", "pr merged") and merged:
                 hit(t, f"PR {merged[0]} is merged", True)
         for g in [ph] + [m for m in members if len(m.id) == 3 and cl.is_template(m)]:
             kids = cl.children(g)
@@ -178,6 +178,8 @@ def _matches(key: str, text: str) -> bool:
         return bool(re.search(r"\b(tests?|suite)\b.*\bpass", t))
     if key == "comments removed":
         return "comment" in t and bool(re.search(r"\b(removed|cleaned|cleanup|clean up)\b", t))
+    if key == "pr merged":
+        return bool(re.search(r"\bmerged\b", t)) and bool(re.search(r"\bpr\b|#\d", text.lower()))
     if key == "pr opened":
         return bool(re.search(r"\b(opened|open)\b.*\bpr\b|\bpr\b.*\bopened\b", t))
     if key in ("code review", "security review"):

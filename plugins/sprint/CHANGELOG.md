@@ -19,6 +19,8 @@
     CI, a person) counts apart from the work left; a phase reads "done, waiting on PR review".
   - Rule in `references/checklist.md`: after every commit, push, PR action, merge, test run or
     review, tick what it closed before anything else.
+- **Each phase ends with its PR merged**: a new last step, 3.N.3.4 "PR merged (closes the phase)";
+  `check reconcile` ticks it when a PR named in the phase is merged.
 - **A new `/sprint:checklist` view**, in Markdown: a progress bar, ⚠️ entries first, one block per
   section with its counts, one line per phase with its progress (the current phase lists its open
   steps as "Testing › Code review run…", later phases stay one line). `all` shows everything nested.
