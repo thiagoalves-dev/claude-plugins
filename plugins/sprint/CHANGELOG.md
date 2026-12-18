@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 — 2026-12-18
+
+- **The checklist stays true.** Finished work no longer piles up as open entries:
+  - `check add` and `check finding` take `--done [--evidence <sha|PR|command>]` to add a result
+    recorded after the fact already ticked; `check done` takes `--evidence` too.
+  - Open text that reads as finished work ("Merged…", "Decided:", "Round 2 verified:", "…passed")
+    is refused, pointing to `--done` or `sprint log`; `--open` overrides.
+  - Adding a copy of a phase's own step ("Built: …" next to "Built") warns: tick the step instead.
+  - New `check reconcile <ID> [--apply N,…|all] [--offline]`: open entries that look finished, with
+    the evidence (record-like text, a merged PR, an existing commit, a recorded decision, a phase
+    step with a done copy, an opened or merged PR for the phase, a group whose steps are closed).
+    `--apply` ticks them with their evidence and closes the groups and phases left complete; review
+    steps are only reported.
+  - `log` refuses while such entries are open (`--ack-open` overrides), and the hook adds a
+    "⚠️ N checklist entries look finished but are open" line on every prompt, after a summary too.
+  - `check wait <ID> <N> --on <who>` / `check unwait`: an entry waiting on someone else (PR review,
+    CI, a person) counts apart from the work left; a phase reads "done, waiting on PR review".
+  - Rule in `references/checklist.md`: after every commit, push, PR action, merge, test run or
+    review, tick what it closed before anything else.
+- **A new `/sprint:checklist` view**, in Markdown: a progress bar, ⚠️ entries first, one block per
+  section with its counts, one line per phase with its progress (the current phase lists its open
+  steps as "Testing › Code review run…", later phases stay one line). `all` shows everything nested.
+
 ## 0.7.0 — 2026-12-17
 
 - **Every code and security review runs the review skills, checked against the rules.** Each phase's

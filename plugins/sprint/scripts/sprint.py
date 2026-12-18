@@ -20,8 +20,10 @@
   carry ID                                move an unfinished item into the current sprint
   show ID                                 one item as JSON
   set ID --field NAME=VALUE...            change fields (Local status, Worktree, Branch, PR…)
-  log ID TEXT [--stopped S] [--next N] [--status S]
-                                          dated line in the item's Log; updates where it stopped
+  log ID TEXT [--stopped S] [--next N] [--status S] [--ack-open]
+                                          dated line in the item's Log; updates where it stopped.
+                                          Refused while open entries look finished (check
+                                          reconcile), unless --ack-open
   decide ID TEXT                          a decision: added to Decisions and to the Log
   status                                  rewrite and print the current sprint's STATUS.md
   sessions [--json]                       every item in progress, across all sprints
@@ -29,13 +31,17 @@
   render                                  rewrite STATUS.md of every sprint and INDEX.md
 
   check seed ID                           the default checklist (add does this for new items)
-  check add ID UNDER TEXT [--flag] [--from N]   (options after the text)
-                                          new entry under section UNDER (3) or entry UNDER (1.3);
-                                          --flag marks it ⚠️, --from ties it to entry N
+  check add ID UNDER TEXT [--flag] [--from N] [--done [--evidence E]] [--open]
+                                          (options after the text) new entry under section UNDER
+                                          (3) or entry UNDER (1.3); --flag marks it ⚠️, --from ties
+                                          it to entry N; --done adds it ticked (a result recorded
+                                          after the fact). Text that reads as finished work
+                                          ("Merged…", "…passed") is refused open: --done, sprint
+                                          log, or --open when it really is work still to do
   check phase ID TITLE [--repo R]         Phase N in Phases: 3.N.1 Building, 3.N.2 Testing (tests,
                                           code review, security review), 3.N.3 Closing (comment
                                           cleanup, size + stacked PR, review comments)
-  check finding ID TEXT --from 4.N [--repo R]
+  check finding ID TEXT --from 4.N [--repo R] [--done [--evidence E]] [--open]
                                           a global Testing finding: a fix in the open "Testing" phase
                                           (of that repo; created when there is none)
   approve ID [--note TEXT]                the person approved the plan: ticks 2.1000 (the only way)
@@ -45,7 +51,14 @@
                                           commits each worktree is behind its base (or REF)
   env ID setup|teardown [--repo R]        the project's local-environment commands per repo,
                                           placeholders filled (runs nothing)
-  check done ID N [--note TEXT --commit REPO=SHA...] | check na ID N | check reopen ID N
+  check reconcile ID [--apply N,...|all] [--offline]
+                                          open entries that look finished (a record of done work,
+                                          a merged PR, an existing commit, a recorded decision, a
+                                          phase step with proof), numbered; --apply ticks them
+  check wait ID N [--on WHO] | check unwait ID N
+                                          an open entry waiting on someone else (PR review, CI, a
+                                          person): counted apart from the work left
+  check done ID N [--evidence E] [--note TEXT --commit REPO=SHA...] | check na ID N | check reopen ID N
   check edit ID N TEXT                    a review step (code / security, phase or final) is ticked
                                           only with --note (skills, level, rules, findings) and a
                                           --commit per repo reviewed; final reviews need every
@@ -87,8 +100,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sprintlib import connectors  # noqa: E402
+from sprintlib import drift  # noqa: E402
 from sprintlib import repos as repolib  # noqa: E402
-from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
+from sprintlib.checklist import Checklist, ChecklistError, bar, record_word, render_view  # noqa: E402
 from sprintlib.item import CLOSED, EMPTY, FormatError, Item  # noqa: E402
 from sprintlib.project import REVIEW_LEVELS, NoProject, NoSprint, Project, stamp  # noqa: E402
 from sprintlib.status import (render_status, session_rows, sessions_table, write_index,  # noqa: E402
@@ -379,8 +393,24 @@ def cmd_set(proj, a):
     out({"ok": True, "fields": item.to_dict()["fields"]})
 
 
+def drift_candidates(item: Item, network: bool = True):
+    cl = checklist_of(item)
+    probe = drift.Probe(repolib.parse(item), network=network)
+    return cl, drift.find(cl, item.sections.get("Decisions", ""), probe)
+
+
 def cmd_log(proj, a):
     item = load(proj, a.id)
+    if not a.ack_open:
+        _, cands = drift_candidates(item)
+        found = drift.strong(cands)
+        if found:
+            print(json.dumps({"error": f"{len(found)} open checklist entries look finished: tick what is "
+                              "done before logging where you stopped (`check reconcile "
+                              f"{item.id} --apply …`), or pass --ack-open if they really are still open",
+                              "candidates": [c.to_dict(n) for n, c in enumerate(cands, 1) if c.strong]},
+                             ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(1)
     try:
         if a.status:
             apply_status(item, a.status, a.force)
@@ -431,10 +461,45 @@ def checklist_of(item: Item) -> Checklist:
     return Checklist.parse(item.sections.get("Checklist", ""))
 
 
+RECORD_HELP = ("reads as finished work (“{w}”): add it already ticked with --done [--evidence <sha|PR|command>], "
+               "or write it in the log (`sprint log`); pass --open only if it really is work still to do")
+
+
+def guard_record(a, text: str) -> None:
+    if a.done or a.open or a.flag:
+        return
+    w = record_word(text)
+    if w:
+        fail(f"“{text}” " + RECORD_HELP.format(w=w))
+
+
+def cmd_reconcile(proj, a):
+    item = load(proj, a.id)
+    cl, cands = drift_candidates(item, network=not a.offline)
+    if not a.apply:
+        return out({"id": item.id, "summary": cl.summary(),
+                    "candidates": [c.to_dict(n) for n, c in enumerate(cands, 1)]})
+    try:
+        picks = drift.parse_picks(a.apply, len(cands))
+    except ValueError as e:
+        fail(str(e))
+    ticked, skipped = drift.apply(cl, cands, picks)
+    if ticked:
+        item.sections["Checklist"] = cl.render()
+        item.append("Log", f"- {stamp()} — Checklist reconciled: ticked "
+                    + ", ".join(k for k, _ in ticked) + ".")
+        save(proj, item)
+    out({"ok": True, "ticked": [{"id": k, "evidence": ev} for k, ev in ticked],
+         "skipped": [{"id": k, "reason": r} for k, r in skipped], "summary": cl.summary()})
+
+
 def cmd_check(proj, a):
+    if a.action == "reconcile":
+        return cmd_reconcile(proj, a)
     item = load(proj, a.id)
     cl = checklist_of(item)
     conn = proj.connector
+    warning = ""
     try:
         if a.action == "seed":
             cl.seed(conn.noun, conn.label)
@@ -442,8 +507,15 @@ def cmd_check(proj, a):
         elif a.action == "add":
             if len(a.args) < 2:
                 fail("check add needs UNDER and TEXT")
-            e = cl.add(a.args[0], " ".join(a.args[1:]), flag=a.flag, source=a.source)
-            line, res = f"Checklist: added {e.key} {e.text}", {"entry": e.to_dict()}
+            text = " ".join(a.args[1:])
+            guard_record(a, text)
+            twin = None if a.done else cl.duplicate_of(a.args[0], text)
+            e = cl.add(a.args[0], text, flag=a.flag, source=a.source, done=a.done, evidence=a.evidence or "")
+            line = f"Checklist: added {e.key} {e.text}" + (" (ticked)" if a.done else "")
+            res = {"entry": e.to_dict()}
+            if twin:
+                warning = (f"{e.key} repeats the phase's own step {twin.key} “{twin.plain}”: tick that one "
+                           f"(`check done {item.id} {twin.key}`) and use `check edit` for detail instead")
         elif a.action == "phase":
             if not a.args:
                 fail("check phase needs a TITLE")
@@ -453,7 +525,9 @@ def cmd_check(proj, a):
         elif a.action == "finding":
             if not a.args or not a.source:
                 fail("check finding needs --from <section 4 entry> and TEXT")
-            e, created = cl.add_testing_finding(" ".join(a.args), a.source, a.repo or "")
+            guard_record(a, " ".join(a.args))
+            e, created = cl.add_testing_finding(" ".join(a.args), a.source, a.repo or "", done=a.done,
+                                                evidence=a.evidence or "")
             line = (f"Checklist: added {e.key} {e.text}"
                     + (" (new Testing phase)" if created else ""))
             res = {"entry": e.to_dict(), "new_phase": created}
@@ -472,9 +546,17 @@ def cmd_check(proj, a):
                     if wrong:
                         fail(f"{target.key} reviews the whole change on the latest commit of every repo: "
                              + "; ".join(wrong) + " — review that and pass it with --commit")
-                e = cl.close(a.args[0], na=a.action == "na", note=a.note or "", commits=commits)
+                e = cl.close(a.args[0], na=a.action == "na", note=a.note or "", commits=commits,
+                             evidence=a.evidence or "")
             verb = {"done": "ticked", "na": "marked n/a", "reopen": "reopened"}[a.action]
             line, res = f"Checklist: {verb} {e.key} {e.text}", {"entry": e.to_dict()}
+        elif a.action in ("wait", "unwait"):
+            if len(a.args) != 1:
+                fail(f"check {a.action} needs one entry number")
+            e = cl.wait(a.args[0], a.on or "PR review") if a.action == "wait" else cl.unwait(a.args[0])
+            line = (f"Checklist: {e.key} waiting on {e.waiting_on}" if a.action == "wait"
+                    else f"Checklist: {e.key} no longer waiting")
+            res = {"entry": e.to_dict()}
         else:  # edit
             if len(a.args) < 2:
                 fail("check edit needs N and TEXT")
@@ -485,6 +567,8 @@ def cmd_check(proj, a):
     item.sections["Checklist"] = cl.render()
     item.append("Log", f"- {stamp()} — {line}")
     save(proj, item)
+    if warning:
+        res["warning"] = warning
     out({"ok": True, **res, "progress": cl.progress(), "summary": cl.summary()})
 
 
@@ -509,21 +593,22 @@ def cmd_checklist(proj, a):
         return out({"id": item.id, "title": item.title, "progress": cl.progress(),
                     "summary": cl.summary(), "phases": cl.phase_line(),
                     "entries": [e.to_dict() for e in rows]})
-    print(f"{item.id} — {item.title}: {cl.summary()}")
-    if cl.phase_line():
-        print(cl.phase_line())
     if not cl:
-        print("No checklist yet (`check seed` creates the default one).")
+        print(f"**{item.id} — {item.title}**\n\nNo checklist yet (`check seed` creates the default one).")
         return
-    if not rows:
-        print("Every entry is closed.")
-        return
+    pr = cl.progress()
+    wait = f" · ⏳ {pr['waiting']} waiting" if pr["waiting"] else ""
+    print(f"**{item.id} — {item.title}**")
     print("")
-    print("| # | Entry | State |")
-    print("|---|---|---|")
-    mark = {" ": "open", "x": "✅ done", "-": "n/a"}
-    for e in rows:
-        print(f"| {e.key} | {e.text.replace('|', chr(92) + '|')} | {mark[e.state]} |")
+    print(f"`{bar(pr['done'], pr['total'], 20)}` **{pr['percent']}%** · {pr['done']} of {pr['total']} done · "
+          f"{pr['open']} left{wait}")
+    print("")
+    if not cl.open():
+        print("✅ Every entry is closed.")
+        if not a.all:
+            return
+        print("")
+    print("\n".join(render_view(cl, everything=a.all)))
 
 
 def git_size(path: str, base: str) -> dict:
@@ -788,6 +873,14 @@ def guard_block(proj: Project, item: Item) -> str:
               "person's go."]
     if cl.phase_line():
         lines += [f"Phases: {cl.phase_line()}"]
+    try:
+        drifted = drift.strong(drift_candidates(item, network=False)[1])
+    except Exception:  # noqa: BLE001
+        drifted = []
+    if drifted:
+        lines += ["", f"⚠️ {len(drifted)} checklist entries look finished but are open ("
+                  + ", ".join(c.entry.key for c in drifted[:8]) + ("…" if len(drifted) > 8 else "")
+                  + f"): run `check reconcile {item.id}` and tick what is done before anything else."]
     flagged = cl.flagged()
     if flagged:
         lines += ["", "Open ⚠️ checklist entries (deal with these first):"]
@@ -795,7 +888,11 @@ def guard_block(proj: Project, item: Item) -> str:
     cli = f'python3 "{Path(__file__).resolve()}" -C "{proj.root}"'
     lines += ["", "Checklist: every finding, failed run, review comment and decision that creates work goes "
               f"on it right away, without asking (`{cli} check add {item.id} <section or entry> \"<text>\"`); "
-              "tick an entry only once verified."]
+              "tick an entry only once verified. After every commit, push, PR action, merge, test run or "
+              "review, tick what it closed before doing anything else. A record of finished work is never "
+              "an open entry: `check add … --done --evidence <sha|PR>`, or `log`. Never add a copy of a "
+              "phase's own step (\"Built: …\"): tick the step. Waiting on someone (PR review, CI): "
+              "`check wait`."]
     return "\n".join(lines)
 
 
@@ -846,17 +943,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true")
     s = sub.add_parser("log"); s.add_argument("id"); s.add_argument("text", nargs="+")
     s.add_argument("--stopped"); s.add_argument("--next"); s.add_argument("--status")
-    s.add_argument("--force", action="store_true")
+    s.add_argument("--force", action="store_true"); s.add_argument("--ack-open", action="store_true")
     s = sub.add_parser("decide"); s.add_argument("id"); s.add_argument("text", nargs="+")
     sub.add_parser("status")
     s = sub.add_parser("sessions"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("worktree"); s.add_argument("id"); s.add_argument("--repo", required=True)
     s.add_argument("--slug")
     sub.add_parser("render")
-    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen", "edit"])
+    s = sub.add_parser("check"); s.add_argument("action", choices=["seed", "add", "phase", "finding", "done", "na", "reopen",
+                                                                   "edit", "reconcile", "wait", "unwait"])
     s.add_argument("id"); s.add_argument("args", nargs="*")
     s.add_argument("--flag", action="store_true"); s.add_argument("--from", dest="source")
     s.add_argument("--repo"); s.add_argument("--note"); s.add_argument("--commit", action="append")
+    s.add_argument("--done", action="store_true"); s.add_argument("--open", action="store_true")
+    s.add_argument("--evidence"); s.add_argument("--apply"); s.add_argument("--offline", action="store_true")
+    s.add_argument("--on")
     s = sub.add_parser("review-config"); s.add_argument("--level")
     s.add_argument("--add-rule", action="append"); s.add_argument("--drop-rule", action="append")
     s = sub.add_parser("review-context"); s.add_argument("id", nargs="?")

@@ -35,7 +35,7 @@ session, another machine) and pick up exactly where you left off.
 | `/sprint:sessions` | Every item in progress across all sessions, linked to the tool, with a short status each |
 | `/sprint:start <ID>` | Fetches the item by id from the tool, moves it to your team's in-progress status if it hasn't started, creates its file and checklist, writes down its requirements (in the file and the tool) and the repos' standards, writes the plan in phases, and stops for your approval |
 | `/sprint:approve [ID]` | **Only you run it** (the agent can't): approves the plan, creates the phases, then one worktree per repo on your go, with each repo's local environment set up |
-| `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): open entries, ⚠️ first; `all` shows every entry |
+| `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): a progress bar, ⚠️ entries first, each section with its counts and open entries, one line per phase (the current one with its open steps); `all` shows every entry |
 
 ## Setup
 
@@ -86,6 +86,44 @@ sprints/
 Unfinished items move to the next sprint's folder with their whole history (`carry`).
 
 ## The checklist
+
+It stays true by rule and by the CLI: results recorded after the fact go in ticked
+(`check add … --done --evidence <sha|PR>`), open text that reads as finished work is refused,
+`check reconcile` finds open entries with proof they're done (merged PRs, existing commits, recorded
+decisions, phase steps with a done copy), `log` refuses while those stay open, and the hook warns on
+every prompt. Entries waiting on someone else (`check wait … --on "PR review"`) count apart from the
+work left.
+
+`/sprint:checklist` shows it like this:
+
+```
+**PROJ-1 — Fix the login timeout**
+
+`█████████░░░░░░░░░░░` **45%** · 17 of 38 done · 20 left · ⏳ 1 waiting
+
+### ⚠️ Needs you
+
+- [ ] `1.3.1` ⚠️ Couldn't find the PR policy: where is it?
+
+### 1. Understanding · 3/4
+
+### 2. Planning · 2/2 ✅
+
+### 3. Phases · 0/3 done
+
+- ⏳ **Phase 1 (api): session timeout setting** — built and checked, waiting on PR review
+- ███░░░░ **Phase 2 (web): expired-token response** — 3/8
+  - [ ] `3.2.1.2` Building › Escape the redirect URL ← 3.2.2.3
+  - [ ] `3.2.2.3` Testing › Security review run; every finding fixed
+  - [ ] `3.2.3.1` Closing › Unneeded comments removed, tests run again
+  - …
+- ░░░░░░░ **Phase 3 (web): remember-me copy** — 0/7 · not started
+
+### 4. Testing · 0/5
+…
+```
+
+The file itself:
 
 ```
 ### 1. Understanding
