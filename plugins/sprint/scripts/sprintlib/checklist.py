@@ -195,7 +195,8 @@ PHASE_STEPS = [  # (group, its steps): 3.N.1 Building, 3.N.2 Testing, 3.N.3 Clos
                  "Security review run; every finding fixed"]),
     ("Closing", ["Unneeded comments removed, tests run again",
                  "Size checked against the limits; stacked PR opened",
-                 "PR review comments resolved"]),
+                 "PR review comments resolved",
+                 "PR merged (closes the phase)"]),
 ]
 GROUPS = [g for g, _ in PHASE_STEPS]
 STEPS = [s for _, steps in PHASE_STEPS for s in steps]
@@ -264,7 +265,7 @@ class Checklist:
         return [k for k in kids if not self.children(k)]
 
     def phase_line(self) -> str:
-        """'Phase 1 ✅ · Phase 2 3/7 · Phase 3 0/7' (steps, not groups) — '' without phases."""
+        """'Phase 1 ✅ · Phase 2 3/8 · Phase 3 0/8' (steps, not groups) — '' without phases."""
         parts = []
         for ph in self.phases():
             kids = self.leaves(ph)
@@ -517,6 +518,7 @@ def step_key(step: str) -> str:
         "Unneeded comments removed, tests run again": "comments removed",
         "Size checked against the limits; stacked PR opened": "pr opened",
         "PR review comments resolved": "review comments resolved",
+        "PR merged (closes the phase)": "pr merged",
     }.get(step, step.lower())
 
 
