@@ -14,7 +14,9 @@ scripts/sprint.py              the CLI (argparse); the only writer of item files
 scripts/sprintlib/
   connectors.py                REGISTRY: one Connector per tool (nouns, settings, link template, id pattern)
   item.py                      Item, parse() and render() for item format v1
-  checklist.py                 the Checklist section: ids, defaults, add/close rules, approval gate, counts
+  checklist.py                 the Checklist section: ids, defaults, add/close rules, approval gate,
+                               counts, waiting entries, record-like text, the Markdown view
+  drift.py                     open entries that look finished (check reconcile, log, hook)
   repos.py                     the Repos section (one row per work repo), freshness against the base
   project.py                   .sprint.json, sprint folders, item lookup, session bindings, worktree planning
   status.py                    STATUS.md, INDEX.md and the sessions table

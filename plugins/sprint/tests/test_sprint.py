@@ -15,7 +15,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import sprint as cli  # noqa: E402
 from sprintlib import connectors  # noqa: E402
-from sprintlib.checklist import Checklist, ChecklistError  # noqa: E402
+from sprintlib import drift  # noqa: E402
+from sprintlib.checklist import Checklist, ChecklistError, record_word, render_view  # noqa: E402
 from sprintlib.item import FormatError, Item, parse, render  # noqa: E402
 
 SAMPLE = """# PROJ-1 — Fix the thing
@@ -142,7 +143,7 @@ class ChecklistModel(unittest.TestCase):
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
-        self.assertEqual(cl.progress(), {"total": 15, "done": 4, "open": 11, "percent": 27})
+        self.assertEqual(cl.progress(), {"total": 15, "done": 4, "open": 11, "waiting": 0, "percent": 27})
         self.assertEqual(cl.summary(), "15 items · 4 done · 11 left · 27%")
         self.assertEqual(len(cl.view(everything=True)), 15)
         cl.reopen("3.1")
@@ -252,6 +253,124 @@ class Phases(unittest.TestCase):
             with self.assertRaisesRegex(ChecklistError, "mandatory"):
                 cl.close(key, na=True)
         cl.close("4.1004", na=True)  # other entries can be n/a
+
+
+class FakeProbe(drift.Probe):
+    def __init__(self, commits=None, prs=None):
+        super().__init__([], network=True)
+        self.c, self.p = commits or {}, prs or {}
+
+    def commit(self, sha):
+        return self.c.get(sha, "")
+
+    def pr(self, ref):
+        return self.p.get(ref, "")
+
+
+class Drift(unittest.TestCase):
+    def phased(self):
+        cl = Checklist()
+        cl.seed("ticket", "Jira")
+        cl.close("2.1000", approval=True)
+        cl.add_phase("Widget runner", "app")
+        return cl
+
+    def test_record_word(self):
+        for text, word in [("Merged by Sam (#42) on 2026-01-02", "Merged"), ("Decided: option 2", "Decided"),
+                           ("Round 2 verified: full suite", "verified"), ("Phase 1 branch: merged main", "merged"),
+                           ("Live run: the example succeeded end to end", "succeeded"),
+                           ("Built locally; 85 tests pass", "Built"), ("⚠️ Committed abc1234", "Committed")]:
+            self.assertEqual(record_word(text), word, text)
+        for text in ("Fix the login timeout", "Rebase api on main (3 behind)", "Add a test for X",
+                     "Check the CI run"):
+            self.assertEqual(record_word(text), "", text)
+
+    def test_add_done_with_evidence_and_waiting(self):
+        cl = self.phased()
+        e = cl.add("3.1.1", "Runner wired in", source="3.1.2.2", done=True, evidence="abc1234")
+        self.assertEqual((e.state, e.text), ("x", "Runner wired in — evidence: abc1234 (from 3.1.2.2)"))
+        again = Checklist.parse(cl.render()).get(e.key)
+        self.assertEqual((again.source, again.evidence, again.plain), ("3.1.2.2", "abc1234", "Runner wired in"))
+        with self.assertRaises(ChecklistError):
+            cl.add("3.1.2", "Code review round 3", done=True)  # reviews are ticked with a record
+        for k in ("3.1.1.1", "3.1.2.1", "3.1.3.1", "3.1.3.2"):
+            cl.close(k)
+        for k in ("3.1.2.2", "3.1.2.3"):
+            cl.close(k, note="ran", commits={"app": "abc1234"})
+        cl.close("3.1.1"); cl.close("3.1.2")
+        w = cl.wait("3.1.3.3", "PR review")
+        self.assertEqual(w.text, "⏳ (on PR review) PR review comments resolved")
+        self.assertEqual(cl.phase_line(), "Phase 1 done, waiting on PR review")
+        p = cl.progress()
+        self.assertEqual((p["waiting"], p["open"]), (1, p["total"] - p["done"] - 1))
+        self.assertIn(" · 1 waiting · ", cl.summary())
+        cl.close("3.1.3.3")
+        self.assertEqual(cl.get("3.1.3.3").text, "PR review comments resolved")  # marker gone once done
+
+    def test_duplicate_of_a_phase_step(self):
+        cl = self.phased()
+        self.assertEqual(cl.duplicate_of("3.1", "Built: widget runner").key, "3.1.1.1")
+        self.assertEqual(cl.duplicate_of("3.1.2", "Tests pass: 85").key, "3.1.2.1")
+        self.assertIsNone(cl.duplicate_of("3.1", "Escape the input"))
+        cl.close("3.1.1.1")
+        self.assertIsNone(cl.duplicate_of("3.1", "Built: again"))  # the step is already ticked
+
+    def test_find_and_apply(self):
+        cl = self.phased()
+        # the repro: records added open, next to the phase's own steps
+        cl.add("3.1", "Built: widget runner; committed abc1234 locally")       # 3.1.4
+        cl.add("3.1", "Merged by Sam (#42) on 2026-01-02")                    # 3.1.5
+        cl.add("3.1", "Decided: option 2 for the PR base")                    # 3.1.6
+        cl.add("3.1", "Look at the slow query in f00ba47")                    # 3.1.7: work, weak
+        cl.add("3.1", "Fix the empty state")                                  # 3.1.8: work
+        cands = drift.find(cl, "- 2026-01-02 — option 2 for the PR base",
+                           FakeProbe({"abc1234": "app", "f00ba47": "app"}, {"#42": "MERGED"}))
+        got = {c.entry.key: c for c in cands}
+        self.assertTrue(all(got[k].strong for k in ("3.1.4", "3.1.5", "3.1.6", "3.1.1.1")))
+        self.assertIn("PR #42 is merged", got["3.1.5"].evidence)
+        self.assertIn("already in ## Decisions", got["3.1.6"].evidence)
+        self.assertIn("3.1.4 records it", got["3.1.1.1"].evidence)
+        self.assertTrue(got["3.1.3.2"].strong and got["3.1.3.3"].strong)  # PR exists / merged
+        self.assertFalse(got["3.1.7"].strong)
+        self.assertNotIn("3.1.8", got)
+        self.assertNotIn("3.1.2.1", got)  # no proof the tests ran
+        picks = [n for n, c in enumerate(cands, 1) if c.strong]
+        ticked, skipped = drift.apply(cl, cands, picks)
+        keys = [k for k, _ in ticked]
+        self.assertTrue({"3.1.4", "3.1.5", "3.1.6", "3.1.1.1", "3.1.1"} <= set(keys))
+        self.assertEqual(skipped, [])
+        self.assertIn("evidence: PR #42 is merged", cl.get("3.1.5").text)
+        self.assertEqual(drift.strong(drift.find(cl, "", FakeProbe())), [])
+        self.assertEqual(drift.parse_picks("1, 3", 3), [1, 3])
+        with self.assertRaises(ValueError):
+            drift.parse_picks("4", 3)
+
+    def test_reviews_are_reported_not_ticked(self):
+        cl = self.phased()
+        cl.add("3.1.2", "Code review round 2 ran: 0 findings")
+        cands = drift.find(cl, "", FakeProbe())
+        rv = next(c for c in cands if c.entry.key == "3.1.2.2")
+        self.assertFalse(rv.applicable)
+        ticked, skipped = drift.apply(cl, cands, list(range(1, len(cands) + 1)))
+        self.assertIn("3.1.2.2", dict(skipped))
+        self.assertFalse(cl.get("3.1.2.2").closed)
+
+    def test_view(self):
+        cl = self.phased()
+        cl.add_phase("Second")
+        cl.add("1.1", "Where is the design?", flag=True)
+        cl.close("3.1.1.1")
+        out = "\n".join(render_view(cl))
+        self.assertIn("### ⚠️ Needs you", out)
+        self.assertIn("- [ ] `1.1.1` ⚠️ Where is the design?", out)
+        self.assertIn("### 2. Planning · 1/2", out)
+        self.assertIn("**Phase 1 (app): Widget runner** — 1/7", out)
+        self.assertIn("`3.1.2.1` Testing › Automated tests pass", out)
+        self.assertIn("**Phase 2: Second** — 0/7 · not started", out)
+        self.assertNotIn("3.2.1.1", out)  # a later phase stays one line
+        full = "\n".join(render_view(cl, everything=True))
+        self.assertIn("    - [x] `3.1.1.1` Built", full)
+        self.assertIn("3.2.1.1", full)
 
 
 class Connectors(unittest.TestCase):
@@ -473,11 +592,12 @@ class Cli(unittest.TestCase):
         self.assertIn("isn't bound", err)
         self.C("bind", "PROJ-1", "--session", "s-1")
         code, out, _ = self.C("checklist", "--session", "s-1")
-        self.assertIn("PROJ-1 — Fix the login timeout: 15 items · 2 done · 13 left · 13%", out)
-        lines = [l for l in out.splitlines() if l.startswith("| 1")]
-        self.assertTrue(lines[0].startswith("| 1.1.1 | ⚠️ Design file missing"))
-        self.assertNotIn("| 4.1000 |", out)
-        self.assertIn("| 4.1000 |", self.C("checklist", "PROJ-1", "--all")[1])
+        self.assertIn("**PROJ-1 — Fix the login timeout**", out)
+        self.assertIn("**13%** · 2 of 15 done · 13 left", out)
+        lines = [l for l in out.splitlines() if l.startswith("- [")]
+        self.assertEqual(lines[0], "- [ ] `1.1.1` ⚠️ Design file missing")
+        self.assertNotIn("`4.1000`", out)
+        self.assertIn("- [x] `4.1000`", self.C("checklist", "PROJ-1", "--all")[1])
         # counts and flags in the generated views
         self.C("set", "PROJ-1", "--field", "Local status=In progress")
         self.assertIn("| 2/15 · 13% · ⚠️ 1 |", self.C("sessions")[1])
@@ -563,7 +683,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(len(json.loads(out)["steps"]), 10)
         self.C("bind", "PROJ-1", "--session", "s")
-        self.assertIn("Phase 1 0/7", self.C("checklist", "PROJ-1")[1])
+        self.assertIn("**Phase 1: Data model** — 0/7", self.C("checklist", "PROJ-1")[1])
         code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1004")
         self.assertEqual(code, 0, err)
         r = json.loads(out)
@@ -695,6 +815,42 @@ class Cli(unittest.TestCase):
         item = json.loads(self.C("show", "PROJ-1")[1])
         self.assertIn("- [ ] 4.1000 Final code review of the whole change\n", item["sections"]["Checklist"])
         self.assertIn("reopened 4.1000 (a commit landed after the review)", item["sections"]["Log"])
+
+    def test_drift_cli(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "t")
+        self.C("approve", "PROJ-1")
+        self.C("check", "phase", "PROJ-1", "Widget runner", "--repo", "app")
+        code, _, err = self.C("check", "add", "PROJ-1", "3.1", "Merged by Sam (#42) on 2026-01-02")
+        self.assertEqual(code, 1)
+        self.assertIn("--done", err)
+        code, out, err = self.C("check", "add", "PROJ-1", "3.1", "Merged by Sam (#42)", "--done",
+                                "--evidence", "#42")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["entry"]["state"], "done")
+        code, out, err = self.C("check", "add", "PROJ-1", "3.1.1", "Built: the runner", "--open")
+        self.assertIn("repeats the phase's own step 3.1.1.1", json.loads(out)["warning"])
+        # the drift shows in the hook, blocks log, and reconcile ticks it
+        self.C("bind", "PROJ-1", "--session", "s")
+        ctx = self.hook(json.dumps({"session_id": "s", "cwd": self.root}))
+        self.assertIn("look finished but are open (3.1.1.1, 3.1.1.2)", ctx)
+        code, _, err = self.C("log", "PROJ-1", "Stopped", "--stopped", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("check reconcile PROJ-1", err)
+        self.assertEqual(self.C("log", "PROJ-1", "Stopped", "--ack-open")[0], 0)
+        cands = json.loads(self.C("check", "reconcile", "PROJ-1", "--offline")[1])["candidates"]
+        self.assertEqual([c["id"] for c in cands], ["3.1.1.1", "3.1.1.2"])
+        r = json.loads(self.C("check", "reconcile", "PROJ-1", "--offline", "--apply", "all")[1])
+        self.assertEqual([t["id"] for t in r["ticked"]], ["3.1.1.1", "3.1.1.2", "3.1.1"])
+        self.assertEqual(self.C("log", "PROJ-1", "Stopped")[0], 0)
+        # waiting
+        r = json.loads(self.C("check", "wait", "PROJ-1", "3.1.3.3", "--on", "PR review")[1])
+        self.assertEqual(r["entry"]["waiting"], "PR review")
+        out = self.C("checklist", "PROJ-1")[1]
+        self.assertIn("⏳ 1 waiting", out)
+        self.assertIn("· ⏳ waiting on PR review", out)
+        self.C("check", "unwait", "PROJ-1", "3.1.3.3")
+        self.assertNotIn("waiting", self.C("checklist", "PROJ-1")[1])
 
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")

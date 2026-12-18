@@ -53,6 +53,32 @@ SPRINT check edit <ID> <entry> "<text>"
 - The item can't be set Done while entries are open; `--force` only when the person says to finish
   anyway.
 
+## Keeping it true: tick what each action closed
+
+The checklist is the resume point: finished work that shows as open hides the real open items.
+
+- **After every commit, push, PR action, merge, test run or review, tick what it closed before doing
+  anything else.** Then add what it found.
+- **A record of finished work is never an open entry.** A result written after the fact ("Merged by
+  Sam (#42)", "Decided: option 2", "85 tests pass") is added ticked with its proof:
+  `SPRINT check add <ID> <under> "<text>" --done --evidence "<sha | PR | command>"`, or goes in the
+  log (`SPRINT log`). The CLI refuses open text that reads as finished work; `--open` only when it
+  really is work still to do.
+- **Never copy a phase's own step.** "Built: widget runner" next to 3.N.1.1 "Built" is a duplicate:
+  tick the step (`check done … --evidence`), and put the detail in the log. The CLI warns.
+- **`SPRINT check reconcile <ID>`** lists open entries that look finished, numbered, with the
+  evidence: text that reads as done, a PR it names that is merged (or open, for "PR opened"), a
+  commit it names that exists, a decision already in `## Decisions`, a phase step with a closed
+  descriptive copy, a group whose steps are all closed. Check each, then
+  `--apply <n,…|all>` ticks them (with the evidence) and closes the groups and phases left complete.
+  Review steps are listed but never ticked this way: they need `check done --note --commit`.
+- **`SPRINT log` refuses while strong candidates are open** (`--ack-open` only when they really are
+  still open), and the hook adds a "⚠️ N entries look finished but are open" line on every prompt,
+  so the check survives a context summary. After a summary, re-read the checklist before going on.
+- **Waiting on someone else** (a PR review, CI, a person): `SPRINT check wait <ID> <entry> --on "PR
+  review"` (`check unwait` undoes it). It stays open but counts apart from the work left: a phase
+  reads "done, waiting on PR review".
+
 ## Approval: nothing is built before it
 
 2.1000 is ticked only by `SPRINT approve`, which only `/sprint:approve` runs, and only the person can
@@ -155,7 +181,9 @@ references and contributing docs). Apply them in every step; a step that would b
 
 ## Viewing
 
-- `/sprint:checklist` — this session's item, open entries (⚠️ first) and one line per phase;
-  `/sprint:checklist all` — every entry.
+- `/sprint:checklist` — this session's item: a progress bar, ⚠️ entries first, then one block per
+  section with its counts and open entries; each phase is one line with its progress, the current
+  phase lists its open steps ("Testing › Code review run…"), later ones stay one line.
+  `/sprint:checklist all` — every entry, nested.
 - `/sprint:status` and `/sprint:sessions` show counts only: "150 items · 120 done · 30 left · 80%".
 - `INDEX.md` in the sprints folder lists every item ever, newest first, with its counts.

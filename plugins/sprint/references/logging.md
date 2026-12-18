@@ -29,6 +29,9 @@ SPRINT decide <ID> "<the decision and its short why>"
 SPRINT set <ID> --field "Worktree=<path>" --field "Branch=<name>" --field "PR=<url>"
 ```
 
+- `log` is the moment the checklist must match where things stand: it refuses while open entries
+  look finished (`SPRINT check reconcile <ID>`, see [checklist.md](checklist.md)); `--ack-open` only
+  when they really are still open.
 - `--stopped` and `--next` are what a new session reads first: make them specific enough to resume
   from cold ("test for the timeout written, failing as expected; next: the fix in the session config").
 - Local statuses: Not started, In progress, Paused, In review, Blocked, Done, Dropped. Done is
