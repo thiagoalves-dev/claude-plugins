@@ -6,6 +6,8 @@
   credential file).
 - Gmail with no credential file shows `mode: agent` in `TODO integrations --json`: read it through
   the session's Gmail connector (the gmail section below, "through the connector").
+- iCloud and Zoho (and any extra mailbox, e.g. `zoho-sales` of type `zoho`) are always assisted:
+  the email inboxes section below.
 
 `TODO refresh` says which ones have something to collect (and, for assisted ones, where it saved
 the candidates). For each, collect items as below, write the ones that count to a temp JSON file
@@ -44,16 +46,19 @@ Settings: `user_id` (the person's Slack user id).
 7. Never close, edit or drop an item because of a Slack message — even when someone says it's
    resolved. Items close only when the person says so.
 
-## gmail (capture)
+## gmail, icloud, zoho — email inboxes (capture)
 
-Two ways to collect candidates, picked by `TODO integrations --json` → the gmail row's `mode`.
+Every mailbox entry works the same way; `<name>` is the entry's name (`gmail`, `icloud`, `zoho`, or
+an extra account such as `zoho-sales`), and each keeps its own `last_checked`. iCloud and Zoho only
+run assisted (step 1). Gmail has two ways to collect candidates, to collect candidates, picked by `TODO integrations --json` → the gmail row's `mode`.
 Collect with **one** of them, then continue at step 2.
 
 **Assisted** (a credential file is configured):
 
-1. The candidates file `TODO refresh` named (`gmail: N to judge → <file>`; same JSON as `TODO
-   candidates gmail`) → `candidates` (emails since `last_checked`, threads already on the list left
-   out) and `newest` (unix seconds). `0 to judge` → skip to step 4.
+1. The candidates file `TODO refresh` named (`<name>: N to judge → <file>`; same JSON as `TODO
+   candidates <name>`) → `candidates` (inbox emails since `last_checked`, one per conversation,
+   your own messages and conversations already on the list left out) and `newest` (unix seconds).
+   `0 to judge` → skip to step 4.
 
 **Agent** (no credential file; the session's Gmail connector), in place of step 1:
 
@@ -75,13 +80,13 @@ Then, for both:
    for, a status that needs action (e.g. "your submission was rejected"). Newsletters, receipts,
    confirmations, marketing and FYIs don't, and neither do automated notifications (tool alerts,
    "X assigned you a ticket") unless they ask for something no other integration already captures.
-   Leave out anything matching the `ignore` setting. Read the full email (the project's Gmail tool
-   or script) when the snippet isn't enough to tell.
-3. Item: keep the candidate's `id` and `url` (through the connector: `id` = the thread id, `url` =
-   the thread's `viewUrl`, detail line `[Gmail · <sender name> · MM-DD]`); rewrite `title` as the action ("Send the insurance
-   declarations page to IMCovered"), keep the `[Gmail · sender · MM-DD]` detail line, and set
-   `due` when the email names a date.
-4. After ingesting (even when nothing counted): `TODO -q state gmail last_checked <newest>`.
+   Leave out anything matching the `ignore` setting. Read the full email (the project's own mail
+   tool or script) when the snippet isn't enough to tell.
+3. Item: keep the candidate's `id` and `url` (through the Gmail connector: `id` = the thread id,
+   `url` = the thread's `viewUrl`, detail line `[Gmail · <sender name> · MM-DD]`); rewrite `title`
+   as the action ("Send the signed lease to Sam"), keep the `[<Gmail|iCloud|Zoho> · sender · MM-DD]`
+   detail line, and set `due` when the email names a date.
+4. After ingesting (even when nothing counted): `TODO -q state <name> last_checked <newest>`.
 5. Never close or edit an item because of a later email; say what changed and let the person decide.
 6. Read only: never send, reply, label, archive, trash or mark anything read.
 

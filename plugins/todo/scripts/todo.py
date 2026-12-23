@@ -18,7 +18,12 @@
   check                            validate the list file
   rules [add TEXT | remove N]      plain-text ordering rules in .todo.json
   integrations [--json]            supported integrations and their status here
-  connect NAME [--credentials PATH] [--set KEY=VALUE]...  |  disconnect NAME [--account EMAIL]
+  connect NAME [--type BUILTIN] [--credentials PATH]... [--set KEY=VALUE]...
+                                   --type: another account of a built-in (e.g. a second mailbox);
+                                   several --credentials files are merged, later ones win
+  disconnect NAME [--account EMAIL]
+  auth zoho --client PATH --out PATH [--no-browser]
+                                   one-time Zoho Mail login for one mailbox: writes its refresh token
   sync [NAME]                      run enabled script integrations and merge
   candidates NAME                  fetch candidates for an assisted integration (no merge;
                                    not when it runs through the session's connector)
@@ -376,7 +381,7 @@ def cmd_integrations(a, proj, todo):
     print("| Integration | Type | Enabled | Credentials | Account |")
     print("|---|---|---|---|---|")
     for r in rows:
-        kind = "custom" if r["custom"] else "built-in"
+        kind = "custom" if r["custom"] else (f"{r['type']} account" if r["type"] else "built-in")
         print(f"| {r['label']} | {kind} | {'yes' if r['enabled'] else 'no'} | {r['credentials']} | {r['account']} |")
 
 
@@ -387,6 +392,13 @@ def cmd_connect(a, proj, todo):
         except Exception as e:
             fail(str(e))
         proj.config["integrations"].setdefault(a.name, {})["custom"] = a.custom
+    elif a.type:
+        a.type = integ.resolve(a.type)
+        try:
+            integ.add_account(a.name, a.type)
+        except ValueError as e:
+            fail(str(e))
+        proj.config["integrations"].setdefault(a.name, {})["type"] = a.type
     spec = integ.REGISTRY.get(a.name)
     if spec is None:
         fail(f"unsupported integration {a.name!r}; supported: {', '.join(integ.REGISTRY)} "
@@ -397,7 +409,7 @@ def cmd_connect(a, proj, todo):
         return _connect_form(a, proj)
     cfg = proj.config["integrations"].setdefault(a.name, {})
     if a.credentials:
-        cfg["credentials"] = a.credentials
+        cfg["credentials"] = a.credentials[0] if len(a.credentials) == 1 else a.credentials
     for kv in a.set or []:
         if "=" not in kv:
             fail(f"--set needs KEY=VALUE, got {kv!r}")
@@ -418,6 +430,24 @@ def cmd_connect(a, proj, todo):
     cfg["enabled"] = True
     proj.save_config()
     out({"connected": a.name, "test": test, "settings": cfg})
+
+
+def cmd_auth(a):
+    """One-time login for an integration that needs a browser OAuth flow (Zoho Mail)."""
+    client = integ.read_env(Path(a.client))
+    missing = [k for k in ("ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET") if not client.get(k)]
+    if missing:
+        fail(f"{a.client}: missing {', '.join(missing)}")
+    try:
+        lines = integ.adapter("zoho").authorize(client, open_browser=not a.no_browser)
+    except Exception as e:
+        fail(f"zoho login failed: {e}")
+    out_path = Path(a.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in lines.items()))
+    out({"saved": str(out_path), "keys": sorted(lines)})
 
 
 def _connect_form(a, proj):
@@ -716,9 +746,14 @@ def main(argv=None):
     sub.add_parser("check")
     s = sub.add_parser("rules"); s.add_argument("action", nargs="?", choices=["add", "remove"]); s.add_argument("value", nargs="*")
     s = sub.add_parser("integrations"); s.add_argument("--json", action="store_true")
-    s = sub.add_parser("connect"); s.add_argument("name"); s.add_argument("--credentials"); s.add_argument("--set", action="append")
+    s = sub.add_parser("connect"); s.add_argument("name"); s.add_argument("--credentials", action="append"); s.add_argument("--set", action="append")
+    s.add_argument("--type", help="the built-in integration this entry is another account of")
     s.add_argument("--custom", help="path (relative to the project root) of a custom integration module")
     s = sub.add_parser("disconnect"); s.add_argument("name"); s.add_argument("--account")
+    s = sub.add_parser("auth"); s.add_argument("name", choices=["zoho"])
+    s.add_argument("--client", required=True, help="env file with ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET")
+    s.add_argument("--out", required=True, help="env file to write the mailbox's refresh token to")
+    s.add_argument("--no-browser", action="store_true", help="print the login link instead of opening it")
     s = sub.add_parser("sync"); s.add_argument("name", nargs="?")
     sub.add_parser("candidates").add_argument("name")
     s = sub.add_parser("ingest"); s.add_argument("name"); s.add_argument("file")
@@ -733,6 +768,8 @@ def main(argv=None):
         os.chdir(a.chdir)
     if a.cmd == "init":
         return cmd_init(a)
+    if a.cmd == "auth":
+        return cmd_auth(a)
     try:
         proj = Project.load()
         todo = proj.load_list()
@@ -740,7 +777,8 @@ def main(argv=None):
         fail(str(e), 2)
     except FormatError as e:
         fail(f"list file format: {e}", 3)
-    for problem in integ.load_custom(proj.root, proj.config["integrations"]):
+    for problem in (integ.load_custom(proj.root, proj.config["integrations"])
+                    + integ.load_accounts(proj.config["integrations"])):
         print(json.dumps({"warning": problem}), file=sys.stderr)
     if getattr(a, "name", None):
         a.name = integ.resolve(a.name)

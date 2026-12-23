@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 — 2026-12-23
+
+- **iCloud and Zoho inboxes.** Two new built-in integrations, judged like Gmail (assisted: the script
+  fetches new inbox emails, the agent keeps the ones that ask for action):
+  - **`icloud`** reads iCloud Mail over IMAP with an app-specific password, read-only (`BODY.PEEK`,
+    nothing marked read).
+  - **`zoho`** reads Zoho Mail through its REST API, so it works on the free plan (no IMAP).
+    `todo.py auth zoho` runs the one-time browser login per mailbox. Access tokens are cached for
+    their hour; HTTP goes through `curl` when present (some system Pythons fail Zoho's TLS).
+- **More than one account per integration.** Gmail, iCloud, Zoho, Trello and Linear can run once
+  per account: `todo.py connect zoho-sales --type zoho …` adds an entry with its own credentials,
+  settings and `last_checked`; it shows as `Zoho (sales)` and its items carry `zoho-sales:<id>`.
+- **`credentials` can list several env files**, merged in order (a shared client file plus each
+  mailbox's token file). `connect` takes `--credentials` more than once.
+- `references/agent-sync.md`: the gmail section is now "email inboxes", shared by all three.
+
 ## 0.9.0 — 2026-12-09
 
 - **Quieter sessions.** `/todo:list` and `/todo:next` now take about two short tool calls before
