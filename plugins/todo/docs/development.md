@@ -11,9 +11,13 @@ scripts/todolib/
   project.py               .todo.json / .todo-state.json, project discovery, TODO_TODAY
   ordering.py              default order and reorder()
   integrations/
-    __init__.py            REGISTRY (one Spec per integration), custom loading, credentials, status, merge()
+    __init__.py            REGISTRY (one Spec per integration), custom loading, extra accounts
+                           (`"type"` entries), credentials, status, merge()
     trello.py              mirror · script
     gmail.py               capture · assisted
+    icloud.py              capture · assisted (IMAP, read-only)
+    zoho.py                capture · assisted (REST API through curl; `todo.py auth zoho` login)
+    mailcommon.py          shared by the inboxes: first-run window, candidate shape
     linear.py              mirror · script
     phone_form.py          capture · agent; reads the folder of entries the agent saved
                            (slack is agent mode: no module, see references/agent-sync.md)

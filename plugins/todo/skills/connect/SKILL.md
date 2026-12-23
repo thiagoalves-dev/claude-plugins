@@ -1,5 +1,5 @@
 ---
-description: Set up this project's to-do list and connect or disconnect its integrations (Trello, Gmail, Linear, Slack, the phone form, plus the project's own custom integrations) — show what's supported and enabled, walk through credentials and settings, run a test call. Use when the person runs /todo:connect, asks to "connect Trello to my to-do", "stop pulling from Slack", or a todo command says the project has no .todo.json.
+description: Set up this project's to-do list and connect or disconnect its integrations (Trello, Gmail, iCloud, Zoho, Linear, Slack, the phone form, plus the project's own custom integrations) — show what's supported and enabled, walk through credentials and settings, run a test call. Use when the person runs /todo:connect, asks to "connect Trello to my to-do", "stop pulling from Slack", or a todo command says the project has no .todo.json.
 argument-hint: "[<integration> | disconnect <integration>]"
 allowed-tools: Bash Read Write Edit AskUserQuestion
 ---
@@ -48,6 +48,16 @@ integration (below), never improvised.
    it with one read-only search (`in:inbox`, one result) and check the account is the one the
    project's rules allow; then `TODO connect gmail --set …` with no `--credentials`. Its row then
    shows `mode: agent`, `credentials: connector`. A credential file instead → steps 2–4 (assisted).
+   **icloud:** an app-specific password (account.apple.com → Sign-In and Security → App-Specific
+   Passwords), never the Apple ID password. Keys `ICLOUD_ADDRESS` (the mail address) and
+   `ICLOUD_APP_PASSWORD`, plus `ICLOUD_USER` only when the IMAP login differs. Steps 2–4.
+   **zoho:** the free plan has no IMAP, so it uses the REST API. Once per project: an API client at
+   api-console.zoho.com (Server-based application, redirect `http://localhost:8765/callback`) with
+   `ZOHO_CLIENT_ID` and `ZOHO_CLIENT_SECRET` in a client env file. Then, per mailbox, the person runs
+   `! python3 ${CLAUDE_PLUGIN_ROOT}/scripts/todo.py auth zoho --client <client file> --out <mailbox
+   file>` logged in to Zoho in the browser as that mailbox (it opens the login and writes
+   `ZOHO_REFRESH_TOKEN` and `ZOHO_ACCOUNTS_SERVER`). Connect with both files:
+   `--credentials <client file> --credentials <mailbox file>`.
    **phone-form:** one form per Claude account; this connects the account the session is on. Check
    `claude auth status`, and that the project's rules allow that account here; if they don't, stop.
    Its form was connected here before → `TODO connect phone-form` switches it back on. The account
@@ -56,7 +66,15 @@ integration (below), never improvised.
    `capabilities: {"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}}`, and check it
    with one `ArtifactData` list of `entries`. Then `TODO connect phone-form --set url=<link>`
    and give the person the link to open on their phone.
-6. Run `TODO sync <name>` once and report what it added.
+6. Run `TODO sync <name>` once and report what it added (assisted mailboxes: `TODO refresh`, then
+   judge as in `references/agent-sync.md`).
+
+## Another account of the same integration (a second mailbox, a second Trello login)
+
+Gmail, iCloud, Zoho, Trello and Linear can run more than once. Name the entry `<type>-<account>`
+(e.g. `zoho-sales`) and add `--type <type>` to the `TODO connect` call; the rest is the same steps
+with that account's own credentials. Its row shows as `Zoho (sales)`, its items carry
+`zoho-sales:<id>`, and it keeps its own `last_checked`.
 
 ## `connect <name> --custom <path>` (the project's own integration)
 

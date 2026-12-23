@@ -609,10 +609,6 @@ class FakeAdapterTest(CliTest):
         self.assertIn("agent mode", run("sync")[1]["skipped"][0]["why"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RefreshAssistedTest(CliTest):
     """refresh fetches an assisted integration's candidates and leaves them in a file."""
 
@@ -643,3 +639,164 @@ class RefreshAssistedTest(CliTest):
         self.assertNotIn(str(Path.cwd()), c["file"])  # outside the project
         self.assertIn("mail: 1 to judge → ", run("refresh")[1])
 
+
+
+class MultiAccountTest(CliTest):
+    """A built-in integration with more than one account: one .todo.json entry per account."""
+
+    def setUp(self):
+        super().setUp()
+        Path("client.env").write_text("ZOHO_CLIENT_ID=id\nZOHO_CLIENT_SECRET=secret\nZOHO_REFRESH_TOKEN=shared\n")
+        Path("sales.env").write_text("ZOHO_REFRESH_TOKEN=sales-token\n")
+        self.seen = []
+        from todolib.integrations import zoho as mod
+        self.patches = [mock.patch.object(mod, "test", lambda cfg, creds: (self.seen.append(creds), {"ok": True})[1]),
+                        mock.patch.object(mod, "account", lambda creds: "sales@example.com"),
+                        mock.patch.object(mod, "fetch", lambda cfg, creds, st: [
+                            {"id": "m1", "title": "Sign the form", "due": None, "done": False,
+                             "details": ["[Zoho · Sam · 11-24]", ""], "url": None, "ts": 7}])]
+        for pt in self.patches:
+            pt.start()
+
+    def tearDown(self):
+        for pt in self.patches:
+            pt.stop()
+        for name in ("zoho-sales", "form-2"):
+            integ.REGISTRY.pop(name, None)
+        super().tearDown()
+
+    def test_second_account_with_merged_credentials(self):
+        code, d, err = run("connect", "zoho-sales", "--type", "zoho", "--credentials", "client.env",
+                           "--credentials", "sales.env")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.seen[0]["ZOHO_REFRESH_TOKEN"], "sales-token")  # later file wins
+        self.assertEqual(self.seen[0]["ZOHO_CLIENT_ID"], "id")
+        cfg = json.loads(Path(".todo.json").read_text())["integrations"]["zoho-sales"]
+        self.assertEqual((cfg["type"], cfg["credentials"]), ("zoho", ["client.env", "sales.env"]))
+        integ.REGISTRY.pop("zoho-sales")  # a fresh run loads it back from .todo.json
+        self.assertIn("| Zoho (sales) | zoho account | yes | ok | sales@example.com |", run("integrations")[1])
+        res = run("refresh", "--json")[1]
+        self.assertEqual([(c["integration"], c["count"]) for c in res["collect"]], [("zoho-sales", 1)])
+        f = Path(res["collect"][0]["file"])
+        self.assertTrue(f.name.startswith("zoho-sales"))
+        code, d, _ = run("ingest", "zoho-sales", self._items(f))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.items()[0]["source"], "zoho-sales:m1")
+        self.assertIn("Zoho (sales)", run("list")[1])
+
+    def _items(self, f):
+        out = f.with_name("ingest.json")
+        out.write_text(json.dumps(json.loads(f.read_text())["candidates"]))
+        return str(out)
+
+    def test_bad_accounts(self):
+        code, _, err = run("connect", "gmail", "--type", "zoho")
+        self.assertEqual(code, 1)
+        self.assertIn("built-in", err)
+        code, _, err = run("connect", "form-2", "--type", "phone-form")
+        self.assertEqual(code, 1)
+        self.assertIn("more than one account", err)
+
+
+class FakeIMAP:
+    """Just enough of imaplib.IMAP4_SSL for icloud.fetch."""
+
+    def __init__(self, messages):
+        self.messages = messages  # uid -> (internaldate, raw headers, raw full)
+        self.readonly = None
+
+    def login(self, user, password):
+        self.user = user
+
+    def select(self, box, readonly=False):
+        self.readonly = readonly
+        return "OK", [str(len(self.messages)).encode()]
+
+    def uid(self, cmd, *args):
+        if cmd == "SEARCH":
+            return "OK", [b" ".join(self.messages)]
+        uid, what = args
+        assert "PEEK" in what, "must never mark anything read"
+        date, head, full = self.messages[uid]
+        if "BODY.PEEK[]" in what:
+            return "OK", [(b"1 (BODY[] {1}", full), b")"]
+        meta = f'1 (UID {uid.decode()} RFC822.SIZE {len(full)} INTERNALDATE "{date}" BODY[HEADER] {{1}}'.encode()
+        return "OK", [(meta, head), b")"]
+
+    def logout(self):
+        pass
+
+
+class EmailInboxTest(unittest.TestCase):
+    def test_icloud_reads_new_mail_once_per_thread_and_skips_own(self):
+        from todolib.integrations import icloud
+        mk = lambda frm, subj, mid, refs="": (f"From: {frm}\r\nSubject: {subj}\r\nMessage-ID: {mid}\r\n"
+                                            + (f"References: {refs}\r\n" if refs else "") + "\r\n").encode()
+        full = lambda head: head + b"Please send the signed lease by Friday."
+        msgs = {
+            b"1": ("01-Jan-2020 10:00:00 +0000", mk("Old <old@example.com>", "Old", "<o@x>"), b""),
+            b"2": ("24-Nov-2026 10:00:00 +0000", mk("Sam Lee <sam@example.com>", "Lease", "<a@x>"), None),
+            b"3": ("24-Nov-2026 11:00:00 +0000", mk("Me <me@icloud.example>", "Re: Lease", "<b@x>", "<a@x>"), None),
+            b"4": ("24-Nov-2026 12:00:00 +0000", mk("Sam Lee <sam@example.com>", "Re: Lease", "<c@x>", "<a@x>"), None),
+        }
+        msgs = {k: (d, h, full(h) if f is None else f) for k, (d, h, f) in msgs.items()}
+        fake = FakeIMAP(msgs)
+        creds = {"ICLOUD_ADDRESS": "me@icloud.example", "ICLOUD_APP_PASSWORD": "pw"}
+        since = int(__import__("calendar").timegm((2026, 11, 23, 0, 0, 0)))
+        with mock.patch.object(icloud.imaplib, "IMAP4_SSL", lambda *a, **k: fake):
+            items = icloud.fetch({}, creds, {"last_checked": since})
+        self.assertTrue(fake.readonly)
+        self.assertEqual([i["id"] for i in items], ["a@x"])  # newest reply wins, one per thread
+        self.assertEqual(items[0]["title"], "Re: Lease")
+        self.assertTrue(items[0]["details"][0].startswith("[iCloud · Sam Lee · "))
+        self.assertIn("signed lease", items[0]["details"][1])
+        with mock.patch.object(icloud.imaplib, "IMAP4_SSL", lambda *a, **k: fake):
+            with self.assertRaises(RuntimeError):
+                icloud.fetch({"max": 2}, creds, {"last_checked": since})
+
+    def zoho_client(self, pages):
+        from todolib.integrations import zoho
+        c = mock.Mock(aid="1", address="me@zoho.example")
+        c.inbox_id.return_value = "inbox"
+        c.get.side_effect = [{"data": p} for p in pages]
+        return mock.patch.object(zoho, "_Client", lambda creds: c), c
+
+    def test_zoho_pages_until_it_reaches_last_checked(self):
+        from todolib.integrations import zoho
+        msg = lambda i, ts, frm="sam@example.com", thread=None: {
+            "messageId": f"m{i}", "threadId": thread, "receivedTime": str(ts * 1000), "sender": "Sam",
+            "fromAddress": frm, "subject": "Invoice &amp; form", "summary": "Pay by <b>Friday</b>"}
+        page1 = [msg(i, 1000 - i) for i in range(zoho.PAGE)]
+        page2 = [msg("x", 500, thread="m1"), msg("y", 400, frm="Me &lt;me@zoho.example&gt;"), msg("z", 10)]
+        patch, c = self.zoho_client([page1, page2])
+        with patch:
+            items = zoho.fetch({}, {}, {"last_checked": 100})
+        self.assertEqual(c.get.call_count, 2)  # stopped once a page reached back past last_checked
+        ids = [i["id"] for i in items]
+        self.assertEqual(len(ids), zoho.PAGE)  # m1's thread counted once, own mail and old mail left out
+        self.assertNotIn("my", ids)  # own mail (an html-escaped "Me <…>" address)
+        self.assertEqual(items[0]["title"], "Invoice & form")
+        self.assertEqual(items[0]["details"][1], "Pay by Friday")
+        patch, _ = self.zoho_client([page1, page2])
+        with patch, self.assertRaises(RuntimeError):
+            zoho.fetch({"max": 50}, {}, {"last_checked": 100})
+
+    def test_zoho_region_and_token_cache(self):
+        from todolib.integrations import zoho
+        self.assertEqual(zoho._mail_api({}), "https://mail.zoho.com/api")
+        self.assertEqual(zoho._mail_api({"ZOHO_ACCOUNTS_SERVER": "https://accounts.zoho.eu"}), "https://mail.zoho.eu/api")
+        creds = {"ZOHO_CLIENT_ID": "id", "ZOHO_CLIENT_SECRET": "s", "ZOHO_REFRESH_TOKEN": f"test-{os.getpid()}"}
+        zoho._cache_path(creds).unlink(missing_ok=True)
+        calls = []
+        fake = lambda *a, **k: (calls.append(a), {"access_token": "tok", "expires_in": 3600})[1]
+        try:
+            with mock.patch.object(zoho, "_http", fake):
+                self.assertEqual((zoho._token(creds), zoho._token(creds)), ("tok", "tok"))
+            self.assertEqual(len(calls), 1)  # the second run reused the cached token
+            self.assertEqual(oct(zoho._cache_path(creds).stat().st_mode & 0o777), "0o600")
+        finally:
+            zoho._cache_path(creds).unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

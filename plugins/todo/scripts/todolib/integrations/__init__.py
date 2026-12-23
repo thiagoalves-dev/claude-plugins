@@ -24,6 +24,11 @@ own mode when it does. `mode_for(spec, cfg)` is the mode a project actually uses
 Nothing here ever writes to a source. Write-back is a separate action that needs
 the person's go.
 
+A built-in integration can run for more than one account (two mailboxes, two Trello
+logins): each extra account is its own .todo.json entry, named freely and marked
+`"type": "<built-in>"`, with its own credentials, settings and state. `load_accounts`
+registers them for the run; their items carry `<entry name>:<id>` as their source.
+
 Built-in integrations are public services only. A project adds its own (an
 internal tool, say) as a custom integration: a module in the project, named by
 `"custom": "<path>"` in that integration's .todo.json entry, holding a SPEC dict
@@ -41,6 +46,7 @@ External item shape (what adapters return and `ingest` accepts):
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import importlib.util
 import urllib.error
@@ -64,6 +70,7 @@ class Spec:
     done_drift_default: bool = True  # default for the report_done_drift setting
     label: str = ""  # the name people see; `name` stays the id used in settings and sources
     custom: str = ""  # custom integrations: the module's path, relative to the project root
+    type: str = ""  # a second account of a built-in integration: the built-in's name
     connector: bool = False  # no credential file configured → agent mode through the session's connector
 
     @property
@@ -82,6 +89,18 @@ REGISTRY: Dict[str, Spec] = {s.name: s for s in [
           "lookback_days": "first run: days to look back (default 3)",
           "ignore": "plain-text kinds of email never to add (optional list)"},
          implemented=True, label="Gmail", connector=True),
+    Spec("icloud", "capture", "assisted", "iCloud Mail: new emails that ask for action (IMAP)",
+         ["ICLOUD_ADDRESS", "ICLOUD_APP_PASSWORD"],
+         {"lookback_days": "first run: days to look back (default 3)",
+          "max": "max emails per run (default 200)",
+          "ignore": "plain-text kinds of email never to add (optional list)"},
+         implemented=True, label="iCloud"),
+    Spec("zoho", "capture", "assisted", "Zoho Mail: new emails that ask for action (REST API)",
+         ["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET", "ZOHO_REFRESH_TOKEN"],
+         {"lookback_days": "first run: days to look back (default 3)",
+          "max": "max emails per run (default 200)",
+          "ignore": "plain-text kinds of email never to add (optional list)"},
+         implemented=True, label="Zoho"),
     Spec("linear", "mirror", "script", "Linear issues assigned to you, in chosen states",
          ["LINEAR_API_KEY"],
          {"states": "workflow state names that are to-dos (e.g. Todo, In Progress)",
@@ -99,6 +118,36 @@ REGISTRY: Dict[str, Spec] = {s.name: s for s in [
 BUILTIN = frozenset(REGISTRY)
 _CUSTOM_MODULES: Dict[str, object] = {}
 CUSTOM_MODES = ("script", "assisted")
+# Integrations that can run more than once in a project (one entry per account).
+MULTI_ACCOUNT = ("trello", "gmail", "icloud", "zoho", "linear")
+
+
+def add_account(name: str, type_: str, label: str = "") -> Spec:
+    """Register `name` as another account of the built-in integration `type_` (e.g. a second
+    mailbox: "zoho-sales" of type "zoho"). It gets its own settings, credentials and state."""
+    if name in BUILTIN:
+        raise ValueError(f"{name!r} is a built-in integration; give the account another name")
+    if type_ not in MULTI_ACCOUNT:
+        raise ValueError(f"{type_!r} can't have more than one account here "
+                         f"(only {', '.join(MULTI_ACCOUNT)})")
+    base = REGISTRY[type_]
+    suffix = name[len(type_) + 1:] if name.startswith(type_ + "-") else name
+    spec = dataclasses.replace(base, name=name, type=type_, label=label or f"{base.title} ({suffix})",
+                               connector=False)
+    REGISTRY[name] = spec
+    return spec
+
+
+def load_accounts(integrations: Dict[str, dict]) -> List[str]:
+    """Register every extra account the project's .todo.json names with "type"."""
+    problems = []
+    for name, cfg in integrations.items():
+        if isinstance(cfg, dict) and cfg.get("type") and not cfg.get("custom"):
+            try:
+                add_account(name, cfg["type"], cfg.get("label", ""))
+            except ValueError as e:
+                problems.append(str(e))
+    return problems
 
 
 def load_custom_module(name: str, root: Path, path: str):
@@ -168,7 +217,10 @@ def credentials(spec: Spec, root: Path, cfg: dict) -> Optional[Dict[str, str]]:
     """The credentials for this project, or None if any key is missing."""
     if not spec.credential_keys:
         return {}
-    env = read_env(root / cfg["credentials"]) if cfg.get("credentials") else {}
+    paths = cfg.get("credentials") or []
+    env: Dict[str, str] = {}
+    for p in [paths] if isinstance(paths, str) else paths:
+        env.update(read_env(root / p))  # later files win (e.g. shared client file, then the account's token)
     if all(env.get(k) for k in spec.credential_keys):
         return env
     return None
@@ -187,7 +239,7 @@ def status(spec: Spec, root: Path, cfg: dict) -> dict:
         "description": spec.description, "implemented": spec.implemented,
         "enabled": bool(cfg.get("enabled")), "credentials": creds,
         "credential_keys": spec.credential_keys, "settings": spec.settings,
-        "custom": spec.custom or None,
+        "custom": spec.custom or None, "type": spec.type or None,
     }
 
 
@@ -208,6 +260,9 @@ def source_label(source: Optional[str]) -> str:
 def adapter(name: str):
     if name in _CUSTOM_MODULES:
         return _CUSTOM_MODULES[name]
+    spec = REGISTRY.get(name)
+    if spec is not None and spec.type:
+        name = spec.type
     return importlib.import_module(f"{__name__}.{name.replace('-', '_')}")
 
 

@@ -1,5 +1,5 @@
 ---
-description: Show this project's whole to-do list as one table — sync the enabled integrations (Trello, Gmail, Linear, Slack, the phone form…), apply the project's ordering rules, save, render every open item. Use when the person asks for their to-do list, "the list", "what's on my plate", or runs /todo:list.
+description: Show this project's whole to-do list as one table — sync the enabled integrations (Trello, Gmail, iCloud, Zoho, Linear, Slack, the phone form…), apply the project's ordering rules, save, render every open item. Use when the person asks for their to-do list, "the list", "what's on my plate", or runs /todo:list.
 allowed-tools: Bash Read Write Grep Glob
 ---
 
@@ -16,7 +16,7 @@ If `TODO list` fails with "no .todo.json", say this project has no to-do list ye
    closes items), fetches the candidates of assisted ones into a file, orders and saves, and prints a
    few short lines: what changed, any `drift`, and what's left for you to collect.
 2. **Collect what refresh lists** — only those lines, nothing else:
-   - `<name>: N to judge → <file>` (assisted, e.g. Gmail with a credential file): judge the
+   - `<name>: N to judge → <file>` (assisted, e.g. iCloud, Zoho, or Gmail with a credential file): judge the
      candidates in that file ([agent-sync.md](../../references/agent-sync.md) → that integration),
      `TODO -q ingest <name> <file>` the ones that count, then `TODO -q state <name> last_checked
      <newest>`. `0 to judge` → just the `state` call when a newest is shown.

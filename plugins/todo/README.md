@@ -35,7 +35,7 @@ In a project that has no list yet:
 1. Run `/todo:connect`. It asks where the list file should live (default `todo.md` at the root) and
    creates it plus `.todo.json`. If the project already has a to-do file in another format, it
    offers a one-time migration.
-2. Run `/todo:connect trello` (or `gmail`, `linear`, `slack`, `phone-form`) for each source you
+2. Run `/todo:connect trello` (or `gmail`, `icloud`, `zoho`, `linear`, `slack`, `phone-form`) for each source you
    want. It tells you which credential keys to put in which env file, asks for the settings, runs a
    test call, and enables the integration.
 3. Run `/todo:list`.
@@ -57,15 +57,19 @@ Each integration is one of two kinds:
 | Kind | Behaviour | Integrations |
 |---|---|---|
 | **mirror** | The source is the truth. Sync adds missing items, updates titles, due dates and the source tag line (board · list), and closes items whose source closed. Mismatches it won't fix itself are reported as *drift* | Trello, Linear |
-| **capture** | The source only feeds new asks in. Sync adds; it never updates or closes anything | Gmail, Slack, Phone form |
+| **capture** | The source only feeds new asks in. Sync adds; it never updates or closes anything | Gmail, iCloud, Zoho, Slack, Phone form |
 
 and runs in one of three modes:
 
 | Mode | Who fetches | Integrations |
 |---|---|---|
 | **script** | A Python adapter with the project's credentials (`todo.py sync`) | Trello, Linear |
-| **assisted** | The adapter fetches candidates; the agent judges which are real to-dos and ingests those | Gmail with a credential file |
+| **assisted** | The adapter fetches candidates; the agent judges which are real to-dos and ingests those | iCloud, Zoho, Gmail with a credential file |
 | **agent** | The agent reads the source through tools in the session, then ingests | Slack, Phone form, Gmail through the connector (the default) |
+
+**More than one account.** Gmail, iCloud, Zoho, Trello and Linear can run once per account: two
+mailboxes are two `.todo.json` entries (`zoho`, `zoho-sales` with `"type": "zoho"`), each with its own
+credentials and sync state.
 
 **Nothing ever writes back to a source without your go.** Marking a Trello-backed item done closes it
 on the list only; `/todo:next` then offers, separately, to move the card. The one exception is the
