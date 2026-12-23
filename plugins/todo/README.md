@@ -19,8 +19,8 @@ have a **priority** and a **due date** (both optional). What differs between pro
 
 | Command | What it does |
 |---|---|
-| `/todo:list` | Syncs every enabled integration, **checks items against their sources** (emails, Slack threads, cards, links, waiting items) and closes the ones that are clearly done, applies the default order and the project's rules, saves, and shows the whole list as one table |
-| `/todo:next [id]` | Works one item: checks where it really stands (read-only), shows a four-part summary, then takes **one** action on your go (do it, mark done, change date, wait, drop, draft a message, split) |
+| `/todo:list` | Syncs every enabled integration, **checks items against their sources** (emails, Slack threads, cards, links, waiting items) and closes the ones that are clearly done, applies the default order and the project's rules, saves, and shows the whole list as one table. **Runs in the background**: you get the table when it's done |
+| `/todo:next [id]` | Works one item: checks where it really stands (read-only), shows a four-part summary, then takes **one** action on your go (do it, mark done, change date, wait, drop, draft a message, split). The check **runs in the background**; the action runs in the main session |
 | `/todo:new <item>` | Adds an item. Asks for priority (🔴 high · 🟡 medium · 🟢 low · none) and due date (or none) |
 | `/todo:connect [name]` | Sets up the list in a project, and connects or disconnects integrations (credentials, settings, test call) |
 | `/todo:rules [add/remove]` | Manages plain-text ordering rules on top of the default order |
