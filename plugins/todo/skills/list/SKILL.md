@@ -1,9 +1,20 @@
 ---
 description: Show this project's whole to-do list as one table — sync the enabled integrations (Trello, Gmail, iCloud, Zoho, Linear, Slack, the phone form…), apply the project's ordering rules, save, render every open item. Use when the person asks for their to-do list, "the list", "what's on my plate", or runs /todo:list.
 allowed-tools: Bash Read Write Grep Glob
+context: fork
+agent: general-purpose
+background: true
 ---
 
 # todo:list — the whole list, one table
+
+You run in the background, without the conversation that started you: these instructions, the
+project's own instruction files (its `CLAUDE.md` and the files it points to for the to-do list)
+and the arguments below are all you have. You can't ask the person anything; when something
+needs their decision, leave it and say so in the closing line. Your **final message** is the result
+the main session shows the person: the table and the closing line (step 6–7), nothing else.
+
+Arguments: $ARGUMENTS
 
 `TODO = python3 "${CLAUDE_PLUGIN_ROOT}/scripts/todo.py" -C <project root>` — the project root is
 the session's primary working directory unless the person named another project. Every list read
@@ -17,13 +28,13 @@ If `TODO list` fails with "no .todo.json", say this project has no to-do list ye
    few short lines: what changed, any `drift`, and what's left for you to collect.
 2. **Collect what refresh lists** — only those lines, nothing else:
    - `<name>: N to judge → <file>` (assisted, e.g. iCloud, Zoho, or Gmail with a credential file): judge the
-     candidates in that file ([agent-sync.md](../../references/agent-sync.md) → that integration),
+     candidates in that file (`${CLAUDE_PLUGIN_ROOT}/references/agent-sync.md` → that integration),
      `TODO -q ingest <name> <file>` the ones that count, then `TODO -q state <name> last_checked
      <newest>`. `0 to judge` → just the `state` call when a newest is shown.
    - `phone-form: read <url>` / `<name>: collect` (agent mode): follow agent-sync.md for it.
    Nothing listed → skip this step.
 3. **Verify:** check every item that has a source, a link or a waiting reason, and close the ones
-   that are clearly done — follow [verify.md](../../references/verify.md). Read-only outside the
+   that are clearly done — follow `${CLAUDE_PLUGIN_ROOT}/references/verify.md`. Read-only outside the
    list; never change a source here.
 4. **Order:** refresh already applied the default order. Read the rules (`TODO rules`); if there
    are any, apply them on top of it and save with `TODO -q reorder <id> <id> …` (the ids whose

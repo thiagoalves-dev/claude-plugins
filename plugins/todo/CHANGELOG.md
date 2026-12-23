@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0 — 2026-12-23
+
+- **`/todo:list` runs in the background.** It's a forked skill now (`context: fork`,
+  `background: true`): a subagent does the refresh, the judging, the checks and the save, and the
+  session shows only the finished table and closing line. No more tool calls and file diffs in the
+  conversation while it works.
+- **`/todo:next` checks in the background.** Picking the item and the read-only homework run in a
+  subagent that returns the four-part block; the action you choose runs in the main session, from
+  the new `references/next-actions.md`.
+- `/todo:new`, `/todo:rules` and `/todo:connect` stay inline: they ask questions, which a background
+  subagent can't.
+
 ## 0.10.0 — 2026-12-23
 
 - **iCloud and Zoho inboxes.** Two new built-in integrations, judged like Gmail (assisted: the script

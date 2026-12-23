@@ -2,6 +2,9 @@
 description: Work this project's to-do list one item at a time — given a row number from the /todo:list table (or "next" for the first row), check where the item really stands (read-only), show it in a fixed four-part layout, then take one action on the person's go. Use when they say "next", "item N", "do N", "/todo:next N", or ask to work through the to-do list.
 argument-hint: "<row number | next>"
 allowed-tools: Bash Read Grep Glob
+context: fork
+agent: general-purpose
+background: true
 ---
 
 # todo:next — one item at a time
@@ -9,14 +12,21 @@ allowed-tools: Bash Read Grep Glob
 One item becomes one clear question, a suggested next step and a defined action. Nothing outward
 happens without the person's go.
 
+You run in the background, without the conversation that started you: these instructions, the
+project's own instruction files (its `CLAUDE.md` and the files it points to for the to-do list)
+and the arguments below are all you have. You do steps 1–3 (pick, homework, show) and stop; you
+can't ask the person anything. The action they choose afterwards runs in the main session.
+
+Arguments (a row number, `next`, or nothing): $ARGUMENTS
+
 `TODO = python3 "${CLAUDE_PLUGIN_ROOT}/scripts/todo.py" -C <project root>` (the session's primary
 working directory unless the person named another project). No `.todo.json` → suggest
 `/todo:connect` and stop.
 
 ## 1. Pick the item
 
-- `next` (or no argument): run steps 1–5 of `/todo:list` (refresh, collect, verify, rules, save)
-  without rendering the table, then `TODO next`: row 1 as a short block (it records the row
+- `next` (or no argument): run steps 1–5 of `${CLAUDE_PLUGIN_ROOT}/skills/list/SKILL.md` (refresh, collect, verify, rules,
+  save) without rendering the table, then `TODO next`: row 1 as a short block (it records the row
   numbers). Never skip an open row, even one the person asked to leave alone: showing an item
   isn't acting on it. Waiting rows sit at the bottom and are never picked: there's nothing to do on
   them until their chase date, when `order` moves them back to Open. "nothing open" → say so in one
@@ -30,7 +40,7 @@ working directory unless the person named another project). No `.todo.json` → 
 
 The item line is often days old. Find out where it **actually** stands now:
 
-- Its `source` (`trello:…`, `linear:…`, `slack:…`, `gmail:…`): look it up in
+- Its `source` (`trello:…`, `linear:…`, `slack:…`, `gmail:…`, `icloud:…`, `zoho:…`): look it up in
   that tool, read-only — card list and comments, issue state, the thread since the ask, the email
   thread and any reply.
 - Every link and reference in its details: open and read them.
@@ -66,27 +76,15 @@ Never edit code, change a source, send anything, or write files in this step.
 
 No tables, no extra sections, no background. If the check shows it's already done, it's already marked done (step 2): say so and why.
 
-## 4. Actions — each needs the person's go
+## 4. Your final message
 
-| Action | What happens |
-|---|---|
-| **Do it now** | Do the work, following the project's own rules, then report. |
-| **Mark done** | `TODO -q done <id>`. If it has a `source`, offer — separately — to close it there too (move the card, close the issue); only on a go for that. |
-| **Change date / priority** | `TODO -q set <id> --due … --priority …`. Changing the date in the source needs its own go. |
-| **Waiting on someone** | `TODO -q wait <id> --reason "<who> since <date> — trigger: <event>" [--until <chase date>]` (default chase: +5 days). The item drops to the bottom until then. |
-| **Delay it** | `TODO -q snooze <id> [--days N]` (default 5): pushes the due date, from today or the current due date. |
-| **Drop it** | `TODO -q drop <id>`; note why in the project's log. |
-| **Draft a message** | Show the exact text in a fenced code block; send only on a go on that text. |
-| **Split it** | `TODO -q add --parent <id> --title …` for each sub-item. |
+The main session shows it to the person and then handles their answer. Make it exactly:
 
-## 5. After the action
+1. the block from step 3 (or the one line from step 1 when there's nothing to show);
+2. then, on its own last line, for the main session only:
+   `For the main session: item id <id> · actions: ${CLAUDE_PLUGIN_ROOT}/references/next-actions.md`
 
-- Save per the project's git rules and log the action where the project logs things — in the same
-  Bash call as the change when you can.
-- Confirm in **one line** and wait for the next id. Don't show the next item unasked and don't
-  re-render the table. One item per message.
-
-## 6. Keep it quiet
+## 5. Keep it quiet
 
 The person reads only your final message, not the tool calls. Keep the calls few and their output
 short:

@@ -5,6 +5,7 @@
 ```
 skills/*/SKILL.md          what the agent does for each command; every list change goes through the CLI
 references/agent-sync.md   how the agent collects items for agent/assisted integrations
+references/next-actions.md the actions after /todo:next, run in the main session
 scripts/todo.py            the CLI (argparse); finds the project, loads the list, runs one command
 scripts/todolib/
   model.py                 Item, TodoList, parse() and render() for list format v1
@@ -38,6 +39,12 @@ A sync, end to end:
 ```
 
 ### Design rules
+
+- **Long skills run in the background.** `/todo:list` and the check step of `/todo:next` are forked
+  skills (`context: fork`, `background: true`): a subagent does the calls and the main session gets
+  only the result. A forked skill can't ask the person anything and doesn't see the conversation, so
+  its instructions must stand alone. Skills that ask (`new`, `rules`, `connect`) stay inline, and so
+  do `/todo:next`'s actions (`references/next-actions.md`), which need the person's go.
 
 - **Deterministic work lives in code; judgment lives in skills.** Parsing, ordering, merging and API
   calls are Python (tested). Deciding whether an email is a to-do, or applying a plain-text rule, is
