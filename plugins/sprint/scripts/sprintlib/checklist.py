@@ -174,15 +174,19 @@ def defaults(noun: str, tool: str) -> List[Entry]:
         ("1.3", "Read the PR policy, company policies and code standards"),
         ("2.1000", "Plan split into phases (one thing each, within the PR size limits) and approved by the person"),
         ("2.1001", "Worktrees created (one per repo in the plan) and their local environments set up"),
-        ("4.1000", "Final code review of the whole change"),
-        ("4.1001", "Final security review of the whole change"),
-        ("4.1002", "Final unneeded-comment cleanup"),
-        ("4.1003", "Full build and full test suite pass on the top of the stack"),
-        ("4.1004", "Browser / manual tests, run only on the person's go"),
-        ("5.1000", "Requirements reviewed: what was built meets every one"),
-        ("5.1001", f"{tool} status moved"),
-        ("5.1002", "After the last PR merges: worktrees, branches and local environments removed "
-                   "(on the person's go)"),
+        ("4.1000", "Requirements reviewed: what was built meets every one (before anything merges)"),
+        ("4.1001", "Final code review of the whole change"),
+        ("4.1002", "Final security review of the whole change"),
+        ("4.1003", "Final unneeded-comment cleanup"),
+        ("4.1004", "Full build and full test suite pass on the top of the stack"),
+        ("4.1005", "Local browser / manual tests, run only on the person's go"),
+        ("5.1000", "PR approvals requested from the reviewers"),
+        ("5.1001", "Every PR merged (by the person or the repo's process)"),
+        ("5.1002", "Browser tests on staging, run only on the person's go"),
+        ("5.1003", f"{tool} status moved to on stage / ready for QA, with a comment mentioning the reporter"),
+        ("5.1004", "Worktrees, branches and local environments removed (on the person's go)"),
+        ("5.1005", "Work documented in the project's files; the person told whether the session can be "
+                   "closed"),
     ]
     return [Entry(parse_id(i), OPEN, t) for i, t in rows]
 
@@ -202,6 +206,8 @@ GROUPS = [g for g, _ in PHASE_STEPS]
 STEPS = [s for _, steps in PHASE_STEPS for s in steps]
 TESTING_PHASE = "Testing"  # the phase that takes the global Testing findings
 APPROVAL = "2.1000"  # ticked only by `approve` (the person's /sprint:approve)
+STAGING = "5.1002"  # browser tests on staging: their findings go to a Testing phase too
+CLOSING_GATE = "5.1000"  # nothing goes out for approval, merge or staging before section 4 is closed
 MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a
 REVIEW = re.compile(r"^(Code review|Security review|Final code review|Final security review)\b")
 FINAL_REVIEW = re.compile(r"^(Final code review|Final security review)\b")
@@ -382,8 +388,8 @@ class Checklist:
                             evidence: str = "") -> Tuple[Entry, bool]:
         """A finding from the global Testing (section 4): a fix in the Building of the open Testing
         phase of that repo, created when there is none. Returns (entry, phase created)."""
-        if parse_id(source)[0] != 4:
-            raise ChecklistError("testing findings come from a section 4 entry (e.g. 4.1001)")
+        if parse_id(source)[0] != 4 and source != STAGING:
+            raise ChecklistError(f"testing findings come from a section 4 entry (e.g. 4.1004) or {STAGING}")
         ph = self.testing_phase(repo)
         created = ph is None
         if created:
@@ -408,6 +414,11 @@ class Checklist:
                                  "(/sprint:approve)")
         if na and (MANDATORY.match(e.text) or e.review):
             raise ChecklistError(f"{key} ({e.text}) is mandatory: it can't be marked n/a")
+        if e.key == CLOSING_GATE and not na:
+            left = [x.key for x in self.entries if x.id[0] == 4 and not x.closed]
+            if left:
+                raise ChecklistError(f"{key} comes after the requirements review and the global Testing: "
+                                     "close these first: " + ", ".join(left))
         if not na:
             blocking = self.blockers(e)
             if blocking:

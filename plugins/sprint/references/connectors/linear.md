@@ -43,12 +43,26 @@ Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's nam
   Review") → ask once, save with `statuses --in-progress`.
 - **Move:** `update_issue` with the state of the saved name.
 
+## On-stage status
+
+- **Which status:** the team's workflow states (`list_issue_statuses`) that mean "on staging / ready
+  for QA" (names vary: "On Stage", "Ready for QA", "In QA"…), usually of type `started`. One → confirm
+  it once; several → ask once; save with `statuses --on-stage`. Never guessed.
+- **Move:** `update_issue` with that state. **Comment:** `create_comment` mentioning the creator
+  (the issue's `creator`): Linear turns a link to the user's profile
+  (`https://linear.app/<workspace>/profiles/<username>`) or `@<username>` into a mention:
+  "@<username> this is on stage and ready for QA."
+
 ## Writes
 
 Changing state, editing or commenting changes Linear: only on the person's go, each time. Log it.
 
-Three writes need no extra go, because the person already asked for them: moving a not-started
-issue to the in-progress status at `/sprint:start`; posting the item's requirements at start when
+Four writes need no extra go, because the person already asked for them: moving a not-started
+issue to the in-progress status at `/sprint:start`; moving it to the on-stage status once the
+staging tests passed (checklist 5.1003); posting the item's requirements at start when
 they aren't all in the description (the description if editable, otherwise a comment headed
 "Requirements"); and a comment headed "Requirement changed:" or "Requirement added:" once the person
 decided a change ([checklist.md](../checklist.md)). Log each.
+
+The on-stage comment to the reporter (5.1003) is the exception: show the exact draft and post it
+only after the person approves it.

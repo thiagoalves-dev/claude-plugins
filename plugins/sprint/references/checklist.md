@@ -15,8 +15,13 @@ Five sections, numeric ids, never renumbered:
 | 1. Understanding | 1.1 read the item, its attachments and linked artifacts · 1.2 write down the requirements, in the file and the tool · 1.3 read the PR policy, company policies and code standards |
 | 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person · 2.1001 worktrees created (one per repo in the plan) and their local environments set up |
 | 3. Phases | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
-| 4. Testing (global) | 4.1000 final code review · 4.1001 final security review · 4.1002 final comment cleanup · 4.1003 full build and full test suite on the top of the stack · 4.1004 browser / manual tests, only on the person's go |
-| 5. Closing | 5.1000 requirements reviewed · 5.1001 tool status moved · 5.1002 after the last PR merges: worktrees, branches and local environments removed (always the very last entry) |
+| 4. Testing (global) | 4.1000 requirements reviewed (before anything merges) · 4.1001 final code review · 4.1002 final security review · 4.1003 final comment cleanup · 4.1004 full build and full test suite on the top of the stack · 4.1005 local browser / manual tests, only on the person's go |
+| 5. Closing | 5.1000 PR approvals requested · 5.1001 every PR merged · 5.1002 browser tests on staging, only on the person's go · 5.1003 tool status moved to on stage / ready for QA, with a comment mentioning the reporter · 5.1004 worktrees, branches and local environments removed · 5.1005 work documented, the person told whether the session can be closed (always the very last entry) |
+
+**Order of the end:** the requirements review (4.1000) runs first, before the final reviews and long
+before anything merges or reaches staging; a gap it finds goes into the phase it belongs to, and
+4.1000 is reviewed again after the fix. Closing starts only when section 4 is closed: the CLI
+refuses 5.1000 while any section 4 entry is open.
 
 - New entries in a section get the next number below 1000 (`3.1`, `3.2`…), so the 1000+ defaults
   stay last. Sub-entries only when needed: `SPRINT check add <ID> 1.3 "<text>"` → `1.3.1`.
@@ -46,9 +51,9 @@ SPRINT check edit <ID> <entry> "<text>"
 
 - `--from <entry>` ties a new entry to the one that raised it: a security finding in phase 2 is
   `SPRINT check add <ID> 3.2.1 "<fix>" --from 3.2.2.3`, a problem found in the requirements review
-  `--from 5.1000` (into the phase it belongs to, or `check finding` when it's a test result). The source entry
+  `--from 4.1000` (into the phase it belongs to, or `check finding` when it's a test result). The source entry
   can't be ticked while any of those is open, so a review step closes only when everything it found
-  is fixed (and 5.1000 is reviewed once more after the fixes).
+  is fixed (and 4.1000 is reviewed once more after the fixes).
 - An entry is ticked only when it's verified, never because the work was "probably" done.
 - The item can't be set Done while entries are open; `--force` only when the person says to finish
   anyway.
@@ -98,18 +103,36 @@ way. After approval, `/sprint:approve` creates the phases, then the worktrees (2
   for a stacked phase). Behind → say how many commits and add
   `SPRINT check add <ID> 3.N.1 "Rebase <repo> on <base> (<n> behind)"` before going on.
 
-## Cleanup: the very last entry (5.1002)
+## Closing, in order (section 5)
 
-After every PR of the item has merged (sync records it with `update --merged yes`; status flags a
-merged item whose worktree still exists):
-
-1. For each repo: the worktree has no uncommitted changes (`git status --short`) and nothing
-   unpushed (`git log @{u}..`). Anything left → a ⚠️ entry, stop.
-2. Show the full list in one question and wait for the person's permission: each repo's teardown
-   commands (`SPRINT env <ID> teardown`), `git worktree remove <worktree>`, and the local branch
-   (`git branch -d <branch>`; the remote branch only if the merge didn't delete it).
-3. On the go, run them; one sub-entry per repo under 5.1002, ticked when verified gone; then
-   `SPRINT repo drop` each repo and tick 5.1002. The item can be Done after that.
+1. **5.1000 PR approvals requested**: each phase's PR is ready (3.N.3 done or waiting on review);
+   ask the reviewers the repo's way (request review on GitHub, the team's channel). Only after
+   section 4 is closed.
+2. **5.1001 every PR merged**: the person merges, or the repo's process does; the agent merges only
+   on the person's go, bottom of the stack first. Sync records it (`update --merged yes`).
+3. **5.1002 browser tests on staging**, only on the person's go: say what will be tested, drive what
+   can be driven, list what's left for the person as sub-entries. A failure → a fix in a Testing
+   phase (`SPRINT check finding <ID> "<fix>" --from 5.1002 --repo <repo>`), with its own reviews
+   and PR; 5.1002 runs again once it's merged.
+4. **5.1003 on stage / ready for QA**: move the item to the saved `statuses.on_stage` (found once
+   from the tool, "On-stage status" in the connector file, saved with `SPRINT statuses --on-stage`)
+   (no extra go once 5.1002 passed). Then draft the comment mentioning the reporter in the tool's own
+   syntax ("@<reporter> this is on stage and ready for QA."), show it to the person and post it
+   **only after they approve it**, edited as they say. A tool without that status → say so; the
+   comment still waits for the approval.
+5. **5.1004 cleanup**, after every PR merged:
+   1. For each repo: the worktree has no uncommitted changes (`git status --short`) and nothing
+      unpushed (`git log @{u}..`). Anything left → a ⚠️ entry, stop.
+   2. Show the full list in one question and wait for the person's permission: each repo's teardown
+      commands (`SPRINT env <ID> teardown`), `git worktree remove <worktree>`, and the local branch
+      (`git branch -d <branch>`; the remote branch only if the merge didn't delete it).
+   3. On the go, run them; one sub-entry per repo under 5.1004, ticked when verified gone; then
+      `SPRINT repo drop` each repo and tick 5.1004.
+6. **5.1005 documented, session can close** (always the very last entry): the item file is complete
+   (Requirements, Decisions, Log with where it stopped), and whatever the project keeps beyond it is
+   updated (its log, people, knowledge or notes files, per its own rules). Then tell the person in
+   one line whether this session can be closed, or what still holds it open. The item can be Done
+   after that.
 
 ## Phases: one stacked PR each
 
@@ -132,12 +155,12 @@ files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"
   process does); sync or `check reconcile` ticks it once `gh` shows it merged. Until then it can wait
   (`check wait … --on "merge"`).
 - **Findings from the global Testing (section 4)** go into a phase called **Testing**:
-  `SPRINT check finding <ID> "<fix>" --from 4.1003 --repo <repo>` adds the fix to the open Testing phase, creating
+  `SPRINT check finding <ID> "<fix>" --from 4.1004 --repo <repo>` adds the fix to the open Testing phase, creating
   it (with its own tests, reviews and stacked PR) when there is none. The section 4 entry stays open
   until its fixes are done, then is run again.
-- **Browser / manual tests (4.1004) run only on the person's go.** Ask first, saying what will be
+- **Browser / manual tests (4.1005 local, 5.1002 staging) run only on the person's go.** Ask first, saying what will be
   tested; then the agent drives what it can (headless browser, API calls) and lists what's left for
-  the person as sub-entries (`4.1004.1`…).
+  the person as sub-entries (`4.1005.1`…).
 
 - **Branches:** each phase names its repo (`check phase … --repo <repo>`). The first phase in a repo
   uses the item's branch and that repo's base; a later phase in the same repo branches from the
@@ -149,8 +172,8 @@ files by default). A small item is one phase. `SPRINT check phase <ID> "<title>"
 - **The plan changes:** work that doesn't belong in the current phase becomes a new phase, said in
   one line; a phase never grows past the limits quietly.
 - When a lower PR changes or merges, the branches above it are rebased (said in the log).
-- Tests use the repo's own commands. **Every code and security review** (3.N.2.2, 3.N.2.3, 4.1000,
-  4.1001) follows [review.md](review.md): the repo's review tools, `/code-review` (default level high)
+- Tests use the repo's own commands. **Every code and security review** (3.N.2.2, 3.N.2.3, 4.1001,
+  4.1002) follows [review.md](review.md): the repo's review tools, `/code-review` (default level high)
   and `/security-review`, plus a check against the repo's rules, the company rules, the Standards,
   the Requirements and best practices; ticked with a record of how it ran. Reviews are never n/a.
 - **`gh` is required**: the GitHub CLI, signed in (`gh auth status`).

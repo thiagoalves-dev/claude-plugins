@@ -38,7 +38,9 @@ configured, with which settings, and whether its session connector answers (chec
    rules win) and save them with `SPRINT pr-config --stack yes|no --max-lines N --max-files N`.
    Then the in-progress status: find it as "In-progress status" in the connector file says (the
    team's names differ: "In Progress", "In Development", "Doing"…); one candidate → confirm it,
-   several → ask which one; save with `SPRINT statuses --in-progress "<name>"`.
+   several → ask which one; save with `SPRINT statuses --in-progress "<name>"`. The same for the
+   on-stage / ready-for-QA status ("On-stage status" in the connector file):
+   `SPRINT statuses --on-stage "<name>"`; none in the workflow → leave it unset.
    Then the reviews: the `/code-review` level (default high) and the company rule files every review
    checks against (PR policy, platform rules, the security-sensitive definition…), found in the
    project's own docs: `SPRINT review-config --level <level> --add-rule <path>` for each, on the go.

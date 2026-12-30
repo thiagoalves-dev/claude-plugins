@@ -57,13 +57,26 @@ assign them in Jira (a write, on their go) or to set a `filter`.
 - **Move:** `transitionJiraIssue` with the transition whose target status name is the saved one.
   Not offered from the current status → say so and leave it (some workflows need a step between).
 
+## On-stage status
+
+- **Which status:** from `getTransitionsForJiraIssue`, the target statuses that mean "on staging /
+  ready for QA" (names vary: "On Stage", "Ready for QA", "In QA", "Staging"…). One → confirm it once;
+  several → ask once; save with `statuses --on-stage`. Never guessed.
+- **Move:** `transitionJiraIssue` to it. **Comment:** `addCommentToJiraIssue` mentioning the reporter
+  (`fields.reporter.accountId`): in wiki markup `[~accountid:<id>] this is on stage and ready for QA.`
+  (an ADF `mention` node when the tool takes ADF).
+
 ## Writes
 
 Moving a status, editing, assigning or commenting changes Jira: only on the person's go for that
 exact action, each time. Log it afterwards.
 
-Three writes need no extra go, because the person already asked for them: moving a not-started
-ticket to the in-progress status at `/sprint:start`; posting the item's requirements at start when
+Four writes need no extra go, because the person already asked for them: moving a not-started
+ticket to the in-progress status at `/sprint:start`; moving it to the on-stage status once the
+staging tests passed (checklist 5.1003); posting the item's requirements at start when
 they aren't all in the description (the description if editable, otherwise a comment headed
 "Requirements"); and a comment headed "Requirement changed:" or "Requirement added:" once the person
 decided a change ([checklist.md](../checklist.md)). Log each.
+
+The on-stage comment to the reporter (5.1003) is the exception: show the exact draft and post it
+only after the person approves it.

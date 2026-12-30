@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.0 — 2026-12-30
+
+- **The requirements are reviewed before anything merges.** New order of the end of an item (new
+  items; existing checklists keep their numbering):
+  - 4. Testing: 4.1000 requirements reviewed (a gap goes into its phase; reviewed again after the
+    fix) · 4.1001 final code review · 4.1002 final security review · 4.1003 final comment cleanup ·
+    4.1004 full build and suite · 4.1005 local browser / manual tests (on the person's go).
+  - 5. Closing: 5.1000 PR approvals requested · 5.1001 every PR merged · 5.1002 browser tests on
+    staging (on the person's go; findings go to a Testing phase via `check finding --from 5.1002`) ·
+    5.1003 item moved to the on-stage / ready-for-QA status with a comment mentioning the reporter
+    (Jira and Linear) · 5.1004 worktrees, branches and environments removed · 5.1005 work
+    documented in the project's files, and the person told whether the session can be closed
+    (always last).
+  - The CLI refuses 5.1000 while any section 4 entry is open.
+- **The on-stage note to the reporter is approved first**: the agent shows the exact draft and posts
+  it only after the person's approval. The status moves and the requirements comments stay
+  automatic.
+- **`statuses.on_stage`**: the team's on-stage / ready-for-QA status, `sprint.py statuses
+  --on-stage "<name>"`, found once from the tool (`/sprint:connect` or the first time it's needed).
+
 ## 0.8.1 — 2026-12-30
 
 - **`/sprint:start` stops only for real red flags**: an id that isn't found, an item assigned to

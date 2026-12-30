@@ -48,7 +48,7 @@ def cleanup_flag(item: Item) -> str:
     if item.status in CLOSED or not item.get("Merged"):
         return ""
     left = [r.repo for r in repos.parse(item) if r.exists()]
-    return f"PRs merged on {item.get('Merged')}; worktree still there ({', '.join(left)}): clean up (5.1002)" \
+    return f"PRs merged on {item.get('Merged')}; worktree still there ({', '.join(left)}): clean up (5.1004)" \
         if left else ""
 
 
