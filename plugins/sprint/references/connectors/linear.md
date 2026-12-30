@@ -34,7 +34,10 @@ Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's nam
 ## In-progress status
 
 - **Has it started?** The issue's workflow state `type`: `triage`, `backlog` or `unstarted` → not
-  started (move it); `started`, `completed` or `canceled` → leave it.
+  started, whatever the state is named: move it; `started` → leave it; `completed` or `canceled` →
+  a red flag (ask whether to start it anyway).
+- **Whose is it?** An assignee other than the current user (`get_user` "me") → a red flag (ask);
+  unassigned → fine.
 - **Which status:** the team's workflow states (`list_issue_statuses` for the team) of type
   `started`; the lowest `position` is usually the first one. Several (e.g. "In Progress" and "In
   Review") → ask once, save with `statuses --in-progress`.

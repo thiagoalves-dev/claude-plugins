@@ -46,8 +46,11 @@ assign them in Jira (a write, on their go) or to set a `filter`.
 
 ## In-progress status
 
-- **Has it started?** The ticket's `status.statusCategory.key`: `new` → not started (move it);
-  `indeterminate` or `done` → leave it.
+- **Has it started?** The ticket's `status.statusCategory.key`: `new` → not started, whatever the
+  status is named (Draft, Backlog, To Do…): move it; `indeterminate` → leave it; `done` → a red flag
+  (ask whether to start it anyway).
+- **Whose is it?** `assignee.accountId` other than the connected user's (`atlassianUserInfo`) → a
+  red flag (ask); unassigned → fine.
 - **Which status:** `getTransitionsForJiraIssue` on the ticket; the candidates are the transitions
   whose target status has category `indeterminate`. Prefer the one the board puts first; several
   that could fit (e.g. "In Progress" and "In Review") → ask once, save with `statuses --in-progress`.
