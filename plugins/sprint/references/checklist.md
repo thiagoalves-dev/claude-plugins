@@ -14,6 +14,7 @@ Five sections, numeric ids, never renumbered:
 |---|---|
 | 1. Understanding | 1.1 read the item, its attachments and linked artifacts · 1.2 write down the requirements, in the file and the tool · 1.3 read the PR policy, company policies and code standards |
 | 2. Planning | 2.1000 plan split into phases (one thing each, within the PR size limits) and approved by the person · 2.1001 worktrees created (one per repo in the plan) and their local environments set up |
+| With story points on ([config.md](config.md)) | 2.1000.1 story points estimated (approval waits for it) · 5.1005.1 story points reviewed (the last entry waits for it) |
 | 3. Phases | one group per phase (`SPRINT check phase`), see [Phases](#phases-one-stacked-pr-each) |
 | 4. Testing (global) | 4.1000 requirements reviewed (before anything merges) · 4.1001 final code review · 4.1002 final security review · 4.1003 final comment cleanup · 4.1004 full build and full test suite on the top of the stack · 4.1005 local browser / manual tests, only on the person's go |
 | 5. Closing | 5.1000 PR approvals requested · 5.1001 every PR merged · 5.1002 browser tests on staging, only on the person's go · 5.1003 tool status moved to on stage / ready for QA, with a comment mentioning the reporter · 5.1004 worktrees, branches and local environments removed · 5.1005 work documented, the person told whether the session can be closed (always the very last entry) |
@@ -128,7 +129,11 @@ way. After approval, `/sprint:approve` creates the phases, then the worktrees (2
       (`git branch -d <branch>`; the remote branch only if the merge didn't delete it).
    3. On the go, run them; one sub-entry per repo under 5.1004, ticked when verified gone; then
       `SPRINT repo drop` each repo and tick 5.1004.
-6. **5.1005 documented, session can close** (always the very last entry): the item file is complete
+6. **5.1005.1 story points reviewed** (only with a points strategy, [config.md](config.md)): compare
+   the work done with the estimate, suggest the final value with a one-line reason and ask: accept,
+   change or skip. `SPRINT points <ID> final <value>|skip --reason "<why>"`, then write the returned
+   field. Never skipped silently.
+7. **5.1005 documented, session can close** (always the very last entry): the item file is complete
    (Requirements, Decisions, Log with where it stopped), and whatever the project keeps beyond it is
    updated (its log, people, knowledge or notes files, per its own rules). Then tell the person in
    one line whether this session can be closed, or what still holds it open. The item can be Done

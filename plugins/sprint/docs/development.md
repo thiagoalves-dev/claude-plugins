@@ -6,6 +6,7 @@
 skills/*/SKILL.md              what the agent does per command
 references/logging.md          when and how every step is logged (all skills)
 references/checklist.md        the checklist, requirements and standards rules (all skills)
+references/config.md           every .sprint.json setting in one place (points strategy included)
 references/review.md           how every code and security review runs and is recorded
 hooks/hooks.json               UserPromptSubmit + SessionStart(compact|resume) → `sprint.py hook`
 references/sync.md             bring the sprint folder up to date with the tool

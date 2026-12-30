@@ -58,6 +58,8 @@ DEFAULTS = {
 PR_DEFAULTS = {"stack": True, "max_lines": 400, "max_files": 15}
 REVIEW_DEFAULTS = {"level": "high", "rules": []}
 REVIEW_LEVELS = ("low", "medium", "high", "xhigh", "max", "ultra")
+POINTS_DEFAULTS = {"enabled": False, "estimate_field": "", "actual_field": "", "overwrite_estimate": False,
+                   "scale": [], "meanings": {}, "split_from": None, "guidance": ""}
 
 
 class NoProject(RuntimeError):
@@ -131,6 +133,15 @@ class Project:
     def review(self) -> dict:
         cfg = {"level": REVIEW_DEFAULTS["level"], "rules": []}
         cfg.update(self.config.get("review") or {})
+        return cfg
+
+    @property
+    def points(self) -> dict:
+        """The project's story-points strategy; off unless a `points` section turns it on."""
+        raw = self.config.get("points") or {}
+        cfg = {**POINTS_DEFAULTS, "meanings": {}, "scale": []}
+        cfg.update(raw)
+        cfg["enabled"] = bool(raw) and bool(raw.get("enabled", True))
         return cfg
 
     def save_config(self) -> None:

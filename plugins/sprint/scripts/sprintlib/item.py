@@ -33,7 +33,7 @@ MARKER = ("<!-- Managed by the sprint plugin (format v1). Edit the sections free
           "keep the field table and the section headings. -->")
 
 FIELDS = [
-    "Link", "Type", "Priority", "Assignee", "Tool status", "Local status", "Attention", "Repo",
+    "Link", "Type", "Priority", "Points", "Final points", "Assignee", "Tool status", "Local status", "Attention", "Repo",
     "Worktree", "Branch",
     "PR", "Merged", "Where it stopped", "Next step", "Started", "Finished", "Updated",
 ]

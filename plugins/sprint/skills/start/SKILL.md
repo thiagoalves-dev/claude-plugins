@@ -61,6 +61,13 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
    is one phase. End it with the repos, their base branch and the worktree/branch each will get
    (`SPRINT worktree <ID> --repo <repo> --slug <short-slug>`; the repo's own rules override the
    templates).
+   **Story points** (only when `SPRINT points-config` shows `enabled`): read the item's current
+   points from the tool, then suggest a value with a one-line reason from the plan and the project's
+   strategy (scale, meanings, guidance; at or above `split_from` also propose splitting), even when
+   a value is already set. Ask the person: accept, change or skip. Their answer →
+   `SPRINT points <ID> estimate <value>|skip --reason "<why>"`, then write the returned `write`
+   field to the tool. No answer yet → leave 2.1000.1 open; `/sprint:approve` asks again.
+   Details: [config.md](../../references/config.md).
 5. **Log:** `SPRINT log <ID> "Started: …" --status "In progress" --stopped "plan written, waiting
    for approval" --next "/sprint:approve"` ([logging.md](../../references/logging.md)), and save as
    the project's rules say.

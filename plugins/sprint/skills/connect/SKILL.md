@@ -44,6 +44,12 @@ configured, with which settings, and whether its session connector answers (chec
    Then the reviews: the `/code-review` level (default high) and the company rule files every review
    checks against (PR policy, platform rules, the security-sensitive definition…), found in the
    project's own docs: `SPRINT review-config --level <level> --add-rule <path>` for each, on the go.
+   Then story points (optional): does the team point its items? No → leave `points` out. Yes →
+   find the tool's field(s) ("Story points" in the connector file), ask for the scale, what each
+   value means, the guidance (how to count AI help…) and the split threshold, read from the
+   project's own docs first, and save with `SPRINT points-config --enable --estimate-field …
+   [--actual-field …] --scale … --meaning N=… --split-from N --guidance "…"`.
+   ([config.md](../../references/config.md) lists every setting.)
    Then the local environments: for each work repo whose docs describe a setup (containers, a
    database, installs, a dev server), propose its `setup` and `teardown` commands (placeholders
    `{id}`, `{repo}`, `{worktree}`, `{branch}`, `{base}`) and, on the go, write them under

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.0 — 2026-12-30
+
+- **Story points, with each project's own strategy.** A `points` section in `.sprint.json`
+  (`sprint.py points-config`): on/off, the estimate field and an optional actual field, the scale,
+  what each value means, free-text guidance and the value from which to suggest splitting. Without
+  it nothing changes.
+  - New items get 2.1000.1 "story points estimated" (under the plan approval: `approve` is refused
+    until it's answered) and 5.1005.1 "story points reviewed" (under the last entry).
+  - After the plan, the agent suggests a value with a one-line reason, even when one is set; the
+    person accepts, changes or says skip, never silently. Before the end, the same for the final
+    value.
+  - `sprint.py points <ID> estimate|final <value>|skip [--reason]` records the answer, ticks the
+    entry and says which tool field to write: the estimate field; for the final value the actual
+    field, the estimate field with `overwrite_estimate`, or nothing (the estimate is kept). Jira
+    custom fields and Linear's single estimate are covered in the connector files.
+  - `points-config --disable` turns it off and marks the open points entries of active items n/a.
+- **[references/config.md](references/config.md)**: every per-project setting in one place, with its
+  default and the command that changes it.
+
 ## 0.9.0 — 2026-12-30
 
 - **The requirements are reviewed before anything merges.** New order of the end of an item (new

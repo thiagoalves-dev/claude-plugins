@@ -871,6 +871,54 @@ class Cli(unittest.TestCase):
         self.C("check", "unwait", "PROJ-1", "3.1.3.3")
         self.assertNotIn("waiting", self.C("checklist", "PROJ-1")[1])
 
+    def test_story_points(self):
+        self.setup_sprint()
+        self.C("add", "PROJ-1", "--title", "No points here")
+        self.assertNotIn("Story points", json.loads(self.C("show", "PROJ-1")[1])["sections"]["Checklist"])
+        self.assertEqual(self.C("points", "PROJ-1", "estimate", "3")[0], 1)  # no strategy: refused
+        r = json.loads(self.C("points-config", "--enable", "--estimate-field", "customfield_1",
+                              "--actual-field", "customfield_2", "--scale", "1,2,3,5,8,13,21",
+                              "--meaning", "5=half a day to a day", "--split-from", "21",
+                              "--guidance", "Points measure difficulty")[1])
+        self.assertEqual((r["enabled"], r["scale"][-1], r["meanings"], r["split_from"]),
+                         (True, 21, {"5": "half a day to a day"}, 21))
+        self.C("add", "PROJ-2", "--title", "With points")
+        cl = json.loads(self.C("show", "PROJ-2")[1])["sections"]["Checklist"]
+        self.assertIn("  - [ ] 2.1000.1 Story points estimated (or skipped by the person)", cl)
+        self.assertIn("  - [ ] 5.1005.1 Story points reviewed", cl)
+        # approval waits for the answer; the hook asks for it
+        code, _, err = self.C("approve", "PROJ-2")
+        self.assertEqual(code, 1)
+        self.assertIn("story points aren't answered yet (2.1000.1)", err)
+        self.C("bind", "PROJ-2", "--session", "s")
+        self.assertIn("Story points (2.1000.1, before the plan is approved)",
+                      self.hook(json.dumps({"session_id": "s", "cwd": self.root})))
+        self.assertEqual(self.C("points", "PROJ-2", "estimate", "4")[0], 1)  # not on the scale
+        r = json.loads(self.C("points", "PROJ-2", "estimate", "5", "--reason", "two endpoints and a migration")[1])
+        self.assertEqual(r["write"], {"field": "customfield_1", "value": "5"})
+        self.assertEqual(self.C("approve", "PROJ-2")[0], 0)
+        item = json.loads(self.C("show", "PROJ-2")[1])
+        self.assertEqual(item["fields"]["Points"], "5")
+        self.assertIn("- [x] 2.1000.1 Story points estimated (or skipped by the person) — evidence: 5: two "
+                      "endpoints and a migration", item["sections"]["Checklist"])
+        # final: two fields → the second; one field → kept unless overwrite
+        self.assertEqual(json.loads(self.C("points", "PROJ-2", "final", "8")[1])["write"],
+                         {"field": "customfield_2", "value": "8"})
+        self.C("points-config", "--actual-field", "none")
+        r = json.loads(self.C("points", "PROJ-2", "final", "8")[1])
+        self.assertEqual((r["write"], r["kept_estimate"]), ({}, True))
+        self.C("points-config", "--overwrite", "yes")
+        self.assertEqual(json.loads(self.C("points", "PROJ-2", "final", "8")[1])["write"]["field"], "customfield_1")
+        self.assertEqual(json.loads(self.C("points", "PROJ-2", "final", "skip")[1])["write"], {})
+        # turning it off: open points entries of active items become n/a
+        self.C("add", "PROJ-3", "--title", "Started with points")
+        self.C("set", "PROJ-3", "--field", "Local status=In progress")
+        r = json.loads(self.C("points-config", "--disable")[1])
+        self.assertEqual((r["enabled"], r["marked_na"]), (False, ["PROJ-3 2.1000.1", "PROJ-3 5.1005.1"]))
+        self.assertEqual(self.C("approve", "PROJ-3")[0], 0)
+        self.C("add", "PROJ-4", "--title", "After turning it off")
+        self.assertNotIn("Story points", json.loads(self.C("show", "PROJ-4")[1])["sections"]["Checklist"])
+
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")
         self.C("sprint-new", "--name", "Cycle 4", "--start", "2026-12-01")
