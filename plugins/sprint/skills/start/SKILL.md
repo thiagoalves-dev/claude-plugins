@@ -44,7 +44,8 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
    **1.2** Write `## Requirements`: a numbered list of everything that defines the item (description,
    acceptance criteria, attachments, linked docs, what the person said). Anything not already in the
    tool's description goes to the tool now: into the description if it can be edited, otherwise a
-   comment headed "Requirements" (no extra go needed for this). Tick 1.2.
+   comment headed "Requirements". Show the exact text first and post it only after the person
+   approves it (the rest of the start goes on meanwhile). Tick 1.2 once it's posted.
 3. **Repos:** find every repo the item may touch from the item itself (component, labels, links,
    description) and the code; the tool's repo field is only a hint. Each lives under `repos`
    (`SPRINT config`); not cloned → propose cloning it there. For each, read its CLAUDE.md /

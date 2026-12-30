@@ -67,9 +67,10 @@ the work repo):
 ```
 
 Jira and Linear are read through the session's claude.ai connectors (Atlassian, Linear): no tokens
-to manage. Nothing is written to the tool, the work repo or GitHub without your go, except moving a
-not-started item to your in-progress status at `/sprint:start`, the item's requirements at start
-and "Requirement changed/added" comments after you decide a change.
+to manage. Nothing is written to the tool, the work repo or GitHub without your go, except two status
+moves: a not-started item to your in-progress status at `/sprint:start`, and to your on-stage status
+once the staging tests passed. Every comment and description edit is shown to you as a draft and
+posted only after you approve it.
 
 ## Layout
 

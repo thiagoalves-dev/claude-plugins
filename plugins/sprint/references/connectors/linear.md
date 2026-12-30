@@ -57,9 +57,11 @@ Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's nam
 
 Changing state, editing or commenting changes Linear: only on the person's go, each time. Log it.
 
-Four writes need no extra go, because the person already asked for them: moving a not-started
-issue to the in-progress status at `/sprint:start`; moving it to the on-stage status with the
-reporter comment once the staging tests passed (checklist 5.1003); posting the item's requirements at start when
-they aren't all in the description (the description if editable, otherwise a comment headed
-"Requirements"); and a comment headed "Requirement changed:" or "Requirement added:" once the person
-decided a change ([checklist.md](../checklist.md)). Log each.
+Two status moves need no extra go, because the person already asked for them: moving a not-started
+issue to the in-progress status at `/sprint:start`, and to the on-stage status once the staging
+tests passed (checklist 5.1003).
+
+**Nothing is posted to the tool's text without the person's approval of the exact draft**: every
+comment (requirements, "Requirement changed/added:", the on-stage note to the reporter) and every
+description edit is shown to the person first, word for word, and posted only after they approve
+it (edited as they say). Log each.

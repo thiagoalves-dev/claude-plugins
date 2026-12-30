@@ -14,6 +14,10 @@
     documented in the project's files, and the person told whether the session can be closed
     (always last).
   - The CLI refuses 5.1000 while any section 4 entry is open.
+- **Every comment is approved before it's posted.** Comments to Jira or Linear (requirements,
+  "Requirement changed/added:", the on-stage note to the reporter) and description edits are shown
+  to the person as a draft and posted only after their approval. Only the two status moves (to in
+  progress at start, to on stage after the staging tests) need no extra go.
 - **`statuses.on_stage`**: the team's on-stage / ready-for-QA status, `sprint.py statuses
   --on-stage "<name>"`, found once from the tool (`/sprint:connect` or the first time it's needed).
 
