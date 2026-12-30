@@ -70,6 +70,14 @@
   reviews ID [--reopen]                   ticked final reviews made stale by a later commit
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
+  points ID estimate|final VALUE|skip [--reason TEXT]
+                                          the person's answer on story points: records it on the
+                                          item, ticks the points entry and says which tool field to
+                                          write (only with a points strategy in .sprint.json)
+  points-config [--enable|--disable] [--estimate-field F] [--actual-field F|none]
+                [--overwrite yes|no] [--scale 1,2,3,…] [--meaning N=TEXT]... [--split-from N|none]
+                [--guidance TEXT]         show or change the story-points strategy; --disable marks
+                                          the open points entries of active items n/a
   statuses [--in-progress NAME] [--on-stage NAME]
                                           show or set the tool's status names this project uses
                                           (in_progress: where /sprint:start moves an item; on_stage:
@@ -288,6 +296,8 @@ def cmd_add(proj, a):
         item.sections["Summary"] = a.summary
     cl = Checklist()
     cl.seed(conn.noun, conn.label)
+    if proj.points["enabled"]:
+        cl.add_points()
     item.sections["Checklist"] = cl.render()
     item.append("Log", f"- {stamp()} — File created from {conn.label}, with the default checklist.")
     path = save(proj, item, d)
@@ -714,6 +724,107 @@ def cmd_reviews(proj, a):
     out({"stale": [e.key for e in stale], "reopened": bool(a.reopen and stale)})
 
 
+def points_write(proj, kind: str, value: str) -> dict:
+    """Which tool field the answer goes to: {'field': …, 'value': …}, or {} when nothing is written."""
+    cfg = proj.points
+    if value == "skip":
+        return {}
+    if kind == "estimate":
+        return {"field": cfg["estimate_field"], "value": value} if cfg["estimate_field"] else {}
+    if cfg["actual_field"]:
+        return {"field": cfg["actual_field"], "value": value}
+    if cfg["overwrite_estimate"] and cfg["estimate_field"]:
+        return {"field": cfg["estimate_field"], "value": value}
+    return {}
+
+
+def cmd_points(proj, a):
+    cfg = proj.points
+    if not cfg["enabled"]:
+        fail("this project has no story-points strategy (`points-config --enable`, see references/config.md)")
+    item = load(proj, a.id)
+    value = a.value.strip().lower()
+    if value != "skip":
+        try:
+            num = int(value)
+        except ValueError:
+            fail(f"{a.value!r} isn't a number or 'skip'")
+        if cfg["scale"] and num not in cfg["scale"]:
+            fail(f"{num} isn't on the scale: {', '.join(str(x) for x in cfg['scale'])}")
+        value = str(num)
+    cl = checklist_of(item)
+    e = cl.points_entry(a.kind)
+    if e is None:
+        cl.add_points()
+        e = cl.points_entry(a.kind)
+    reason = " ".join((a.reason or "").split())
+    field = "Points" if a.kind == "estimate" else "Final points"
+    item.set(field, "skipped" if value == "skip" else value)
+    evidence = "skipped by the person" if value == "skip" else f"{value}" + (f": {reason}" if reason else "")
+    if e is not None and not e.closed:
+        try:
+            cl.close(e.key, evidence=evidence)
+        except ChecklistError as err:
+            fail(str(err))
+        item.sections["Checklist"] = cl.render()
+    write = points_write(proj, a.kind, value)
+    what = "skipped" if value == "skip" else value
+    item.append("Log", f"- {stamp()} — Story points ({a.kind}): {what}" + (f" — {reason}" if reason else "")
+                + (f"; checklist: ticked {e.key}" if e is not None else "") + ".")
+    save(proj, item)
+    out({"ok": True, "id": item.id, "kind": a.kind, "value": what, "write": write,
+         "kept_estimate": a.kind == "final" and value != "skip" and not write,
+         "entry": e.to_dict() if e is not None else None})
+
+
+def cmd_points_config(proj, a):
+    raw = dict(proj.config.get("points") or {})
+    before = dict(raw)
+    if a.enable:
+        raw["enabled"] = True
+    if a.disable:
+        raw["enabled"] = False
+    if a.estimate_field is not None:
+        raw["estimate_field"] = a.estimate_field.strip()
+    if a.actual_field is not None:
+        raw["actual_field"] = "" if a.actual_field.strip().lower() in ("", "none") else a.actual_field.strip()
+    if a.overwrite is not None:
+        raw["overwrite_estimate"] = bool(yes(a.overwrite))
+    if a.scale is not None:
+        try:
+            raw["scale"] = [int(x) for x in a.scale.replace(" ", "").split(",") if x]
+        except ValueError:
+            fail("--scale takes numbers separated by commas, e.g. 1,2,3,5,8")
+    for k, v in kv(a.meaning).items():
+        raw.setdefault("meanings", {})[k] = v
+    if a.split_from is not None:
+        raw["split_from"] = None if a.split_from.lower() == "none" else int(a.split_from)
+    if a.guidance is not None:
+        raw["guidance"] = " ".join(a.guidance.split())
+    if raw != before:
+        proj.config["points"] = raw
+        proj.save_config()
+    marked = []
+    if a.disable:
+        for sprint, it in proj.all_items():
+            if it.status in CLOSED:
+                continue
+            cl = checklist_of(it)
+            changed = False
+            for kind in ("estimate", "final"):
+                e = cl.points_entry(kind)
+                if e is not None and not e.closed:
+                    cl.close(e.key, na=True)
+                    marked.append(f"{it.id} {e.key}")
+                    changed = True
+            if changed:
+                it.sections["Checklist"] = cl.render()
+                it.append("Log", f"- {stamp()} — Story points turned off for the project: open points "
+                          "entries marked n/a.")
+                save(proj, it, sprint)
+    out({**proj.points, "marked_na": marked})
+
+
 def cmd_statuses(proj, a):
     cur = dict(proj.config.get("statuses") or {})
     changed = False
@@ -749,6 +860,10 @@ def cmd_pr_config(proj, a):
 def cmd_approve(proj, a):
     item = load(proj, a.id)
     cl = checklist_of(item)
+    pe = cl.points_entry("estimate")
+    if pe and not pe.closed:
+        fail(f"story points aren't answered yet ({pe.key}): suggest a value and ask the person, then "
+             f"`points {item.id} estimate <value>` or `points {item.id} estimate skip`, and approve again")
     try:
         e = cl.close("2.1000", approval=True)
     except ChecklistError as err:
@@ -888,6 +1003,17 @@ def guard_block(proj: Project, item: Item) -> str:
         lines += ["", f"⚠️ {len(drifted)} checklist entries look finished but are open ("
                   + ", ".join(c.entry.key for c in drifted[:8]) + ("…" if len(drifted) > 8 else "")
                   + f"): run `check reconcile {item.id}` and tick what is done before anything else."]
+    pts = proj.points
+    if pts["enabled"]:
+        for kind, when in (("estimate", "before the plan is approved"), ("final", "before the item closes")):
+            e = cl.points_entry(kind)
+            testing_done = all(x.closed for x in cl.entries if x.id[0] == 4)
+            if e is not None and not e.closed and (kind == "estimate" or testing_done):
+                lines += ["", f"Story points ({e.key}, {when}): suggest a value from the project's scale "
+                          f"({', '.join(str(x) for x in pts['scale']) or 'any'}) with a one-line reason "
+                          "(`points-config` has the meanings and guidance); the person accepts, changes or "
+                          f"says skip: `points {item.id} {kind} <value>|skip`. Never skipped silently."]
+                break
     flagged = cl.flagged()
     if flagged:
         lines += ["", "Open ⚠️ checklist entries (deal with these first):"]
@@ -985,6 +1111,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("hook")
     s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
     s = sub.add_parser("statuses"); s.add_argument("--in-progress"); s.add_argument("--on-stage")
+    s = sub.add_parser("points"); s.add_argument("id"); s.add_argument("kind", choices=["estimate", "final"])
+    s.add_argument("value"); s.add_argument("--reason")
+    s = sub.add_parser("points-config"); g = s.add_mutually_exclusive_group()
+    g.add_argument("--enable", action="store_true"); g.add_argument("--disable", action="store_true")
+    for opt in ("estimate-field", "actual-field", "overwrite", "scale", "split-from", "guidance"):
+        s.add_argument(f"--{opt}")
+    s.add_argument("--meaning", action="append")
     s = sub.add_parser("pr-config"); s.add_argument("--stack")
     s.add_argument("--max-lines", type=int); s.add_argument("--max-files", type=int)
     return p
@@ -999,7 +1132,7 @@ COMMANDS = {
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
     "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config, "statuses": cmd_statuses,
     "review-config": cmd_review_config, "review-context": cmd_review_context, "reviews": cmd_reviews,
-    "approve": cmd_approve, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
+    "approve": cmd_approve, "points": cmd_points, "points-config": cmd_points_config, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
 }
 
 

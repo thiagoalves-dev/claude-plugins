@@ -62,14 +62,22 @@ the work repo):
   "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
   "environments": {
     "api": {"setup": ["make up {id}"], "teardown": ["make down {id}"]}
-  }
+  },
+  "points": {"enabled": true, "estimate_field": "customfield_10016", "scale": [1, 2, 3, 5, 8, 13]}
 }
 ```
 
+Every setting, with its default and the command that changes it, is in
+**[references/config.md](references/config.md)**: the tool, folders and templates, status names, PR
+limits, reviews, local environments and the optional **story points** strategy (field(s), scale,
+meaning of each value, guidance, split threshold), so each team runs its own way without a plugin
+change.
+
 Jira and Linear are read through the session's claude.ai connectors (Atlassian, Linear): no tokens
-to manage. Nothing is written to the tool, the work repo or GitHub without your go, except moving a
-not-started item to your in-progress status at `/sprint:start`, the item's requirements at start
-and "Requirement changed/added" comments after you decide a change.
+to manage. Nothing is written to the tool, the work repo or GitHub without your go, except the
+status moves (to in progress at `/sprint:start`, to on stage after the staging tests), the item's
+requirements at start, "Requirement changed/added" comments after you decide a change, and story
+points once you answer. The on-stage note to the reporter is always shown to you as a draft first.
 
 ## Layout
 

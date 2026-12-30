@@ -53,6 +53,14 @@ Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's nam
   (`https://linear.app/<workspace>/profiles/<username>`) or `@<username>` into a mention:
   "@<username> this is on stage and ready for QA."
 
+## Story points
+
+- **Read / write:** the issue's `estimate` (`get_issue`; `update_issue` with `estimate`). Linear has
+  one estimate field: use one-field mode (`actual_field` empty; `overwrite_estimate` decides
+  whether the final value replaces it).
+- **Scale:** the team's estimate type (Fibonacci, linear, t-shirt…) decides the allowed values; set
+  `points.scale` to match (t-shirt sizes map to Linear's numeric values).
+
 ## Writes
 
 Changing state, editing or commenting changes Linear: only on the person's go, each time. Log it.

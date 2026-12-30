@@ -13,7 +13,11 @@ The person typed this command: that is the approval. `SPRINT = python3
 
 1. **Which item:** an `<ID>` argument wins; otherwise `SPRINT which --session ${CLAUDE_SESSION_ID}`.
    None → ask. `SPRINT show <ID>`: no `## Plan` → say there's nothing to approve yet. Stop.
-2. **Approve:** `SPRINT approve <ID> [--note "<anything the person added>"]`. This ticks 2.1000 and
+2. **Story points first** (only when the item has an open 2.1000.1): suggest the value again with
+   its one-line reason and ask: accept, change or skip. Their answer → `SPRINT points <ID> estimate
+   <value>|skip --reason "<why>"`, write the returned `write` field to the tool. The approval is
+   refused while it's open.
+   **Approve:** `SPRINT approve <ID> [--note "<anything the person added>"]`. This ticks 2.1000 and
    records the decision.
 3. **Phases:** for each phase of `## Plan`, in order:
    `SPRINT check phase <ID> "<title>" --repo <repo>`.

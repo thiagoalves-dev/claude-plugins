@@ -66,6 +66,16 @@ assign them in Jira (a write, on their go) or to set a `filter`.
   (`fields.reporter.accountId`): in wiki markup `[~accountid:<id>] this is on stage and ready for QA.`
   (an ADF `mention` node when the tool takes ADF).
 
+## Story points
+
+- **Read:** `getJiraIssue` with the field ids in `points.estimate_field` / `actual_field` (custom
+  fields, e.g. `customfield_10016`).
+- **Find the fields** (at `/sprint:connect`): the ticket's edit metadata
+  (`getJiraIssueTypeMetaWithFields`, or `getJiraIssue` with `expand: editmeta`) lists the fields
+  with their names; pick the ones named like "Story Points" / "Story point estimate" and "Actual
+  Points". Ask when several fit.
+- **Write:** `editJiraIssue` with `fields: {"<field id>": <number>}`.
+
 ## Writes
 
 Moving a status, editing, assigning or commenting changes Jira: only on the person's go for that

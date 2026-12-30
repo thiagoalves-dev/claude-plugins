@@ -206,6 +206,8 @@ GROUPS = [g for g, _ in PHASE_STEPS]
 STEPS = [s for _, steps in PHASE_STEPS for s in steps]
 TESTING_PHASE = "Testing"  # the phase that takes the global Testing findings
 APPROVAL = "2.1000"  # ticked only by `approve` (the person's /sprint:approve)
+POINTS_ESTIMATE = ("2.1000", "Story points estimated (or skipped by the person)")
+POINTS_FINAL = ("5.1005", "Story points reviewed: final value set (or skipped by the person)")
 STAGING = "5.1002"  # browser tests on staging: their findings go to a Testing phase too
 CLOSING_GATE = "5.1000"  # nothing goes out for approval, merge or staging before section 4 is closed
 MANDATORY = re.compile(r"^(Security review|Final security review)\b")  # never n/a
@@ -446,6 +448,27 @@ class Checklist:
         e.state = OPEN
         e.text = e.base_text  # a reopened review runs again and records again
         return e
+
+    def points_entry(self, kind: str) -> Optional[Entry]:
+        """The story-points entry ('estimate' under 2.1000, 'final' under 5.1005), if it's there."""
+        parent, text = POINTS_ESTIMATE if kind == "estimate" else POINTS_FINAL
+        try:
+            p = self.get(parent)
+        except ChecklistError:
+            return None
+        return next((e for e in self.children(p) if e.plain.startswith(text.split(":")[0].split(" (")[0])), None)
+
+    def add_points(self) -> List[Entry]:
+        """The two story-points entries, under the plan approval and under the last entry."""
+        made = []
+        for kind, (parent, text) in (("estimate", POINTS_ESTIMATE), ("final", POINTS_FINAL)):
+            if self.points_entry(kind) is None:
+                try:
+                    self.get(parent)
+                except ChecklistError:
+                    continue
+                made.append(self.add(parent, text))
+        return made
 
     def wait(self, key: str, on: str) -> Entry:
         """Mark an open entry as waiting on an outside party (a PR review, CI, a person)."""
