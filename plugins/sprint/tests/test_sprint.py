@@ -98,8 +98,8 @@ class ChecklistModel(unittest.TestCase):
     def test_defaults_and_numbering(self):
         cl = self.seeded()
         self.assertEqual([e.key for e in cl.entries],
-                         ["1.1", "1.2", "1.3", "2.1000", "2.1001", "4.1000", "4.1001", "4.1002",
-                          "4.1003", "4.1004", "5.1000", "5.1001", "5.1002"])
+                         ["1.1", "1.2", "1.3", "2.1000", "2.1001", "4.1000", "4.1001", "4.1002", "4.1003",
+                          "4.1004", "4.1005", "5.1000", "5.1001", "5.1002", "5.1003", "5.1004", "5.1005"])
         self.assertEqual(cl.add("5", "Tell Sam").key, "5.1")  # before the pinned defaults
         self.assertEqual(cl.add("1", "Read the design").key, "1.4")
         self.assertEqual(cl.add("1.3", "Where is the PR policy?", flag=True).key, "1.3.1")
@@ -120,32 +120,32 @@ class ChecklistModel(unittest.TestCase):
         cl = self.seeded()
         cl.add("1.3", "Where is the PR policy?", flag=True)
         cl.close("1.1")
-        cl.close("5.1001", na=True)
+        cl.close("5.1003", na=True)
         text = cl.render()
         self.assertIn("### 3. Phases\n### 4. Testing", text)  # empty sections keep their heading
         self.assertIn("  - [ ] 1.3.1 ⚠️ Where is the PR policy?", text)
         self.assertIn("- [x] 1.1 Read the ticket", text)
-        self.assertIn("- [-] 5.1001 Jira status moved", text)
+        self.assertIn("- [-] 5.1003 Jira status moved to on stage", text)
         again = Checklist.parse(text)
         self.assertEqual([e.to_dict() for e in again.entries], [e.to_dict() for e in cl.entries])
 
     def test_close_rules_and_progress(self):
         cl = self.seeded()
-        cl.add("3", "Handle the empty state", source="4.1000")  # a plain entry still works
+        cl.add("3", "Handle the empty state", source="4.1001")  # a plain entry still works
         cl.add("1.3", "Where is the PR policy?", flag=True)
         with self.assertRaisesRegex(ChecklistError, "3.1"):
-            cl.close("4.1000")
+            cl.close("4.1001")
         with self.assertRaisesRegex(ChecklistError, "1.3.1"):
             cl.close("1.3")
         self.assertEqual([e.key for e in cl.view()][0], "1.3.1")  # flagged first
         cl.close("3.1")
-        cl.close("4.1000", note="code-review high + rules: 0 findings", commits={"api": "abc1234"})
+        cl.close("4.1001", note="code-review high + rules: 0 findings", commits={"api": "abc1234"})
         cl.close("1.3.1")
         cl.close("1.3")
         self.assertEqual(cl.flagged(), [])
-        self.assertEqual(cl.progress(), {"total": 15, "done": 4, "open": 11, "waiting": 0, "percent": 27})
-        self.assertEqual(cl.summary(), "15 items · 4 done · 11 left · 27%")
-        self.assertEqual(len(cl.view(everything=True)), 15)
+        self.assertEqual(cl.progress(), {"total": 19, "done": 4, "open": 15, "waiting": 0, "percent": 21})
+        self.assertEqual(cl.summary(), "19 items · 4 done · 15 left · 21%")
+        self.assertEqual(len(cl.view(everything=True)), 19)
         cl.reopen("3.1")
         self.assertIn("3.1", [e.key for e in cl.open()])
         self.assertEqual(Checklist().summary(), "—")
@@ -168,10 +168,10 @@ class Phases(unittest.TestCase):
         cl.close("2.1000", approval=True)
         self.assertEqual(cl.add_phase("Data model", "api")[0].text, "Phase 1 (api): Data model")
         self.assertEqual(Checklist.phase_info(cl.get("3.1")), (1, "api", "Data model"))
-        e, created = cl.add_testing_finding("Fix the date", "4.1003", "web")
+        e, created = cl.add_testing_finding("Fix the date", "4.1004", "web")
         self.assertEqual((cl.get("3.2").text, created), ("Phase 2 (web): Testing", True))
-        self.assertFalse(cl.add_testing_finding("Fix the time", "4.1003", "web")[1])
-        self.assertTrue(cl.add_testing_finding("Fix the API", "4.1003", "api")[1])  # per repo
+        self.assertFalse(cl.add_testing_finding("Fix the time", "4.1004", "web")[1])
+        self.assertTrue(cl.add_testing_finding("Fix the API", "4.1004", "api")[1])  # per repo
         self.assertEqual(cl.phase_line(), "Phase 1 0/8 · Phase 2 0/10 · Phase 3 0/9")  # fixes count
 
     def test_phase_groups_and_line(self):
@@ -206,15 +206,15 @@ class Phases(unittest.TestCase):
     def test_global_testing_findings_go_to_a_testing_phase(self):
         cl = self.seeded()
         cl.add_phase("Data model")
-        e, created = cl.add_testing_finding("Fix the date format", "4.1003")
+        e, created = cl.add_testing_finding("Fix the date format", "4.1004")
         self.assertTrue(created)
         self.assertEqual(e.key, "3.2.1.2")  # after the phase's own "Built"
         self.assertEqual(cl.get("3.2").text, "Phase 2: Testing")
-        e2, created = cl.add_testing_finding("Fix the empty state", "4.1004")
+        e2, created = cl.add_testing_finding("Fix the empty state", "4.1005")
         self.assertFalse(created)
         self.assertEqual(e2.key, "3.2.1.3")
         with self.assertRaisesRegex(ChecklistError, "3.2.1.2"):
-            cl.close("4.1003")
+            cl.close("4.1004")
         with self.assertRaises(ChecklistError):
             cl.add_testing_finding("x", "3.1.2.1")  # not a section 4 entry
 
@@ -241,18 +241,33 @@ class Phases(unittest.TestCase):
 
     def test_stale_final_reviews(self):
         cl = self.seeded()
-        cl.close("4.1000", note="code-review high", commits={"api": "aaaaaaa", "web": "bbbbbbb"})
-        cl.close("4.1001", note="security-review", commits={"api": "aaaaaaa"})
-        self.assertEqual(cl.stale_reviews({"api": "aaaaaaa111", "web": "bbbbbbb222"}), [cl.get("4.1001")])
-        self.assertEqual([e.key for e in cl.stale_reviews({"api": "ccccccc"})], ["4.1000", "4.1001"])
+        cl.close("4.1001", note="code-review high", commits={"api": "aaaaaaa", "web": "bbbbbbb"})
+        cl.close("4.1002", note="security-review", commits={"api": "aaaaaaa"})
+        self.assertEqual(cl.stale_reviews({"api": "aaaaaaa111", "web": "bbbbbbb222"}), [cl.get("4.1002")])
+        self.assertEqual([e.key for e in cl.stale_reviews({"api": "ccccccc"})], ["4.1001", "4.1002"])
+
+    def test_closing_waits_for_the_requirements_review_and_testing(self):
+        cl = self.seeded()
+        with self.assertRaisesRegex(ChecklistError, "4.1000, 4.1001"):
+            cl.close("5.1000")  # no approvals, merge or staging before the requirements review
+        cl.close("4.1000")
+        for k in ("4.1001", "4.1002"):
+            cl.close(k, note="ran", commits={"api": "abc1234"})
+        for k in ("4.1003", "4.1004", "4.1005"):
+            cl.close(k)
+        cl.close("5.1000")
+        e, created = cl.add_testing_finding("Fix the staging redirect", "5.1002", "web")  # staging findings
+        self.assertTrue(created)
+        with self.assertRaises(ChecklistError):
+            cl.add_testing_finding("x", "5.1003")
 
     def test_security_reviews_are_never_na(self):
         cl = self.seeded()
         cl.add_phase("Data model")
-        for key in ("3.1.2.3", "4.1001"):
+        for key in ("3.1.2.3", "4.1002"):
             with self.assertRaisesRegex(ChecklistError, "mandatory"):
                 cl.close(key, na=True)
-        cl.close("4.1004", na=True)  # other entries can be n/a
+        cl.close("4.1005", na=True)  # other entries can be n/a
 
 
 class FakeProbe(drift.Probe):
@@ -577,19 +592,19 @@ class Cli(unittest.TestCase):
     def test_checklist_cli(self):
         self.setup_sprint()
         self.C("add", "PROJ-1", "--title", "Fix the login timeout")
-        code, out, err = self.C("check", "add", "PROJ-1", "3", "Handle", "the", "empty", "state", "--from", "4.1000")
+        code, out, err = self.C("check", "add", "PROJ-1", "3", "Handle", "the", "empty", "state", "--from", "4.1001")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["entry"]["id"], "3.1")
-        code, _, err = self.C("check", "done", "PROJ-1", "4.1000")
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1001")
         self.assertEqual(code, 1)
         self.assertIn("3.1", err)
         self.C("check", "add", "PROJ-1", "1.1", "Design file missing", "--flag")
         self.C("check", "done", "PROJ-1", "3.1")
-        code, out, _ = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review high: 0 findings", "--commit", "api=abc1234")
-        self.assertEqual(json.loads(out)["summary"], "15 items · 2 done · 13 left · 13%")
+        code, out, _ = self.C("check", "done", "PROJ-1", "4.1001", "--note", "code-review high: 0 findings", "--commit", "api=abc1234")
+        self.assertEqual(json.loads(out)["summary"], "19 items · 2 done · 17 left · 11%")
         item = json.loads(self.C("show", "PROJ-1")[1])
-        self.assertIn("- [x] 4.1000", item["sections"]["Checklist"])
-        self.assertIn("Checklist: ticked 4.1000", item["sections"]["Log"])
+        self.assertIn("- [x] 4.1001", item["sections"]["Checklist"])
+        self.assertIn("Checklist: ticked 4.1001", item["sections"]["Log"])
         # view: needs an id or a bound session
         code, _, err = self.C("checklist")
         self.assertEqual(code, 1)
@@ -597,20 +612,20 @@ class Cli(unittest.TestCase):
         self.C("bind", "PROJ-1", "--session", "s-1")
         code, out, _ = self.C("checklist", "--session", "s-1")
         self.assertIn("**PROJ-1 — Fix the login timeout**", out)
-        self.assertIn("**13%** · 2 of 15 done · 13 left", out)
+        self.assertIn("**11%** · 2 of 19 done · 17 left", out)
         lines = [l for l in out.splitlines() if l.startswith("- [")]
         self.assertEqual(lines[0], "- [ ] `1.1.1` ⚠️ Design file missing")
-        self.assertNotIn("`4.1000`", out)
-        self.assertIn("- [x] `4.1000`", self.C("checklist", "PROJ-1", "--all")[1])
+        self.assertNotIn("`4.1001`", out)
+        self.assertIn("- [x] `4.1001`", self.C("checklist", "PROJ-1", "--all")[1])
         # counts and flags in the generated views
         self.C("set", "PROJ-1", "--field", "Local status=In progress")
-        self.assertIn("| 2/15 · 13% · ⚠️ 1 |", self.C("sessions")[1])
+        self.assertIn("| 2/19 · 11% · ⚠️ 1 |", self.C("sessions")[1])
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
-        self.assertIn("- Checklist: 15 items · 2 done · 13 left · 13%", status)
+        self.assertIn("- Checklist: 19 items · 2 done · 17 left · 11%", status)
         self.assertIn("1.1.1 — ⚠️ Design file missing", status)
         index = (Path(self.root) / "sprints/INDEX.md").read_text()
         self.assertIn("| 2026-12-02 | [PROJ-1](https://acme.atlassian.net/browse/PROJ-1) "
-                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/15 · 13% |", index)
+                      "[Fix the login timeout](2026-12-01/PROJ-1.md) | In progress | 2/19 · 11% |", index)
 
     def hook(self, payload):
         buf = io.StringIO()
@@ -661,7 +676,7 @@ class Cli(unittest.TestCase):
         self.C("set", "PROJ-9", "--field", "Local status=In progress")
         self.assertIn("| — | ", self.C("sessions")[1])
         code, out, _ = self.C("check", "seed", "PROJ-9")
-        self.assertEqual(json.loads(out)["progress"]["total"], 13)
+        self.assertEqual(json.loads(out)["progress"]["total"], 17)
         self.assertEqual(self.C("check", "seed", "PROJ-9")[0], 1)
 
     def test_statuses(self):
@@ -688,7 +703,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(len(json.loads(out)["steps"]), 11)
         self.C("bind", "PROJ-1", "--session", "s")
         self.assertIn("**Phase 1: Data model** — 0/8", self.C("checklist", "PROJ-1")[1])
-        code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1004")
+        code, out, err = self.C("check", "finding", "PROJ-1", "Fix the button", "--from", "4.1005")
         self.assertEqual(code, 0, err)
         r = json.loads(out)
         self.assertEqual((r["entry"]["id"], r["new_phase"]), ("3.2.1.2", True))
@@ -779,7 +794,7 @@ class Cli(unittest.TestCase):
         self.assertIn("Every PR merged", r["changes"])
         self.assertIn("🧹 clean up", self.C("sessions")[1])
         status = (Path(self.root) / "sprints/2026-12-01/STATUS.md").read_text()
-        self.assertIn("PRs merged on 2026-12-02; worktree still there (api): clean up (5.1002)", status)
+        self.assertIn("PRs merged on 2026-12-02; worktree still there (api): clean up (5.1004)", status)
         self.assertIn("- Worktree: web → /w/web-PROJ-1", status)
         self.C("repo", "drop", "PROJ-1", "--repo", "api")
         self.assertNotIn("clean up", self.C("sessions")[1])
@@ -805,20 +820,20 @@ class Cli(unittest.TestCase):
         self.assertEqual(ctx["repos"][0]["rule_files"], [str(repo / "CLAUDE.md"), str(repo / ".ai/style.md")])
         self.assertEqual(ctx["company_rules"], [{"path": str(Path(self.root).resolve() / "policies/pr.md"), "exists": True}])
         # final review: only on every repo's current HEAD
-        code, _, err = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review medium",
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1001", "--note", "code-review medium",
                               "--commit", "api=abc1234")
         self.assertEqual(code, 1)
         self.assertIn("latest commit", err)
-        code, _, err = self.C("check", "done", "PROJ-1", "4.1000", "--note", "code-review medium + rules: 0",
+        code, _, err = self.C("check", "done", "PROJ-1", "4.1001", "--note", "code-review medium + rules: 0",
                               "--commit", f"api={head[:7]}")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.C("reviews", "PROJ-1")[1])["stale"], [])
         (repo / "a.txt").write_text("later\n"); g("commit", "-qam", "later")
-        self.assertEqual(json.loads(self.C("reviews", "PROJ-1")[1]), {"stale": ["4.1000"], "reopened": False})
+        self.assertEqual(json.loads(self.C("reviews", "PROJ-1")[1]), {"stale": ["4.1001"], "reopened": False})
         self.assertTrue(json.loads(self.C("reviews", "PROJ-1", "--reopen")[1])["reopened"])
         item = json.loads(self.C("show", "PROJ-1")[1])
-        self.assertIn("- [ ] 4.1000 Final code review of the whole change\n", item["sections"]["Checklist"])
-        self.assertIn("reopened 4.1000 (a commit landed after the review)", item["sections"]["Log"])
+        self.assertIn("- [ ] 4.1001 Final code review of the whole change\n", item["sections"]["Checklist"])
+        self.assertIn("reopened 4.1001 (a commit landed after the review)", item["sections"]["Log"])
 
     def test_drift_cli(self):
         self.setup_sprint()

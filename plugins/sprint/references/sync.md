@@ -22,7 +22,7 @@ Read-only towards the tool. `SPRINT` as in [logging.md](logging.md); `<connector
    - Items with PRs (the `PR` field and the PRs named in the phases): `gh pr view <url> --json state`
      for each; add `--merged yes` to the `update` when every one is merged (`no` otherwise). A merged
      item whose worktree still exists is flagged in STATUS.md and sessions: propose the cleanup
-     (checklist 5.1002).
+     (checklist 5.1004).
    - When `changes` shows a new assignee or a ⚠️ flag, read who changed it and when from the item's
      history (the connector file, "Who changed it") and run `update` again with `--by <who>
      --at <YYYY-MM-DD HH:MM>`, so the flag names them.

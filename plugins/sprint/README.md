@@ -57,7 +57,7 @@ the work repo):
   "repos": "~/Coding",
   "worktree": "~/Coding/worktrees/{repo}-{id}",
   "branch": "{id}/{slug}",
-  "statuses": {"in_progress": "In Progress"},
+  "statuses": {"in_progress": "In Progress", "on_stage": "Ready for QA"},
   "review": {"level": "high", "rules": ["policies/pr-policy.md"]},
   "pull_requests": {"stack": true, "max_lines": 400, "max_files": 15},
   "environments": {
@@ -157,15 +157,19 @@ The file itself:
     - [ ] 3.2.2.3 Security review run; every finding fixed
   - …
 ### 4. Testing
-- [ ] 4.1000 Final code review of the whole change
-- [ ] 4.1001 Final security review of the whole change
-- [ ] 4.1002 Final unneeded-comment cleanup
-- [ ] 4.1003 Full build and full test suite pass on the top of the stack
-- [ ] 4.1004 Browser / manual tests, run only on the person's go
+- [ ] 4.1000 Requirements reviewed: what was built meets every one (before anything merges)
+- [ ] 4.1001 Final code review of the whole change
+- [ ] 4.1002 Final security review of the whole change
+- [ ] 4.1003 Final unneeded-comment cleanup
+- [ ] 4.1004 Full build and full test suite pass on the top of the stack
+- [ ] 4.1005 Local browser / manual tests, run only on the person's go
 ### 5. Closing
-- [ ] 5.1000 Requirements reviewed: what was built meets every one
-- [ ] 5.1001 Jira status moved
-- [ ] 5.1002 After the last PR merges: worktrees, branches and local environments removed (on the person's go)
+- [ ] 5.1000 PR approvals requested from the reviewers
+- [ ] 5.1001 Every PR merged (by the person or the repo's process)
+- [ ] 5.1002 Browser tests on staging, run only on the person's go
+- [ ] 5.1003 Jira status moved to on stage / ready for QA, with a comment mentioning the reporter
+- [ ] 5.1004 Worktrees, branches and local environments removed (on the person's go)
+- [ ] 5.1005 Work documented in the project's files; the person told whether the session can be closed
 ```
 
 - Defaults that must stay last use 1000+, so new entries (`3.1`, `3.2`…) sort before them. Ids are
@@ -174,9 +178,14 @@ The file itself:
   within the size limits (about 400 lines and 15 files by default, `sprint.py pr-config`). Each has
   its own Building, Testing (automated tests, code review, mandatory security review) and Closing
   (comment cleanup, size check and PR, review comments). A small item is one phase.
-- **Global Testing** (section 4) runs on the whole change: final code review, security review and
-  comment cleanup, the full build and suite, and browser / manual tests only on your go. Its
+- **Global Testing** (section 4) runs on the whole change, before anything merges: the requirements
+  review first (a gap goes back into its phase), then the final code review, security review and
+  comment cleanup, the full build and suite, and local browser / manual tests only on your go. Its
   findings go into a phase called Testing.
+- **Closing** (section 5) starts only when section 4 is closed (the CLI enforces it): PR approvals
+  requested, PRs merged, browser tests on staging (your go), the item moved to your on-stage / ready
+  for QA status (`statuses.on_stage`) with a comment mentioning the reporter, cleanup, and last, the
+  work documented and a word on whether the session can be closed.
 - `(from 3.2.2.3)` ties a fix to the step that found it: that step can't be ticked while the fix
   is open. Findings inside a phase stay in that phase.
 - **Nothing is built before `/sprint:approve`.** Phases can't be created and 2.1000 can't be ticked
@@ -188,7 +197,7 @@ The file itself:
   rules, your company rule files (`review.rules`), the item's standards and requirements and best
   practices. A review can't be ticked without a record of what ran on which commit, is never n/a,
   and a final review goes stale (and reopens) when a later commit lands.
-- **Cleanup is the very last entry** (5.1002): after every PR merges, on your permission, each
+- **Cleanup** (5.1004): after every PR merges, on your permission, each
   repo's teardown, then the worktree and the branch, once they're checked clean and pushed. Sync
   flags a merged item whose worktree is still on disk.
 - Items from 0.2.0 keep working without a checklist; `sprint.py check seed <ID>` adds one.

@@ -70,8 +70,10 @@
   reviews ID [--reopen]                   ticked final reviews made stale by a later commit
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
-  statuses [--in-progress NAME]           show or set the tool's status names this project uses
-                                          (in_progress: where /sprint:start moves an item)
+  statuses [--in-progress NAME] [--on-stage NAME]
+                                          show or set the tool's status names this project uses
+                                          (in_progress: where /sprint:start moves an item; on_stage:
+                                          where it goes once it's on staging, ready for QA)
   pr-config [--stack yes|no] [--max-lines N] [--max-files N]
                                           show or change the pull-request settings
   checklist [ID] [--all] [--json] [--session S] [--cwd D]
@@ -714,11 +716,16 @@ def cmd_reviews(proj, a):
 
 def cmd_statuses(proj, a):
     cur = dict(proj.config.get("statuses") or {})
-    if a.in_progress is not None:
-        name = " ".join(a.in_progress.split())
+    changed = False
+    for key, val in (("in_progress", a.in_progress), ("on_stage", a.on_stage)):
+        if val is None:
+            continue
+        name = " ".join(val.split())
         if not name:
-            fail("--in-progress needs a status name")
-        cur["in_progress"] = name
+            fail(f"--{key.replace('_', '-')} needs a status name")
+        cur[key] = name
+        changed = True
+    if changed:
         proj.config["statuses"] = cur
         proj.save_config()
     out(cur)
@@ -977,7 +984,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("which"); s.add_argument("--session"); s.add_argument("--cwd")
     sub.add_parser("hook")
     s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
-    s = sub.add_parser("statuses"); s.add_argument("--in-progress")
+    s = sub.add_parser("statuses"); s.add_argument("--in-progress"); s.add_argument("--on-stage")
     s = sub.add_parser("pr-config"); s.add_argument("--stack")
     s.add_argument("--max-lines", type=int); s.add_argument("--max-files", type=int)
     return p

@@ -1,7 +1,7 @@
 # Reviews — every code and security review, phase or final
 
 Applies to every review step: each phase's 3.N.2.2 (code) and 3.N.2.3 (security), and the global
-4.1000 (final code review) and 4.1001 (final security review). A review is never the agent reading
+4.1001 (final code review) and 4.1002 (final security review). A review is never the agent reading
 its own diff: it runs the review skills, checked against the rules, and records how it ran.
 
 `SPRINT = python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sprint.py" -C <project root>`
@@ -24,7 +24,7 @@ its own diff: it runs the review skills, checked against the rules, and records 
 2. **`/code-review <level>`** for a code review step (`level` from `review-context`, default
    `high`; `max` or `ultra` only when the person asks). Target: the phase's changes (its branch
    against the previous phase's branch or the base) for 3.N.2.2; the whole change on the top of the
-   stack for 4.1000.
+   stack for 4.1001.
 3. **`/security-review`** for a security review step, on the same target.
 4. **A rules check by the agent**: go through the diff against every rule gathered in step 1 and
    the Requirements, so a finding can cite its rule ("CLAUDE.md: no inline comments").
@@ -36,19 +36,19 @@ definition (when the rules define one), so the PR gets the right label before it
 
 Every finding (from any of the four) becomes a sub-entry tied to the step:
 in a phase, `SPRINT check add <ID> 3.N.1 "<fix> (<rule or skill>)" --from 3.N.2.2`; for a final
-review, `SPRINT check finding <ID> "<fix>" --from 4.1000 --repo <repo>`. The step can't be ticked
+review, `SPRINT check finding <ID> "<fix>" --from 4.1001 --repo <repo>`. The step can't be ticked
 while one is open. After the fixes, the review runs again (all four parts) before it's ticked.
 
 ## 4. Tick: record how it ran
 
 ```
 SPRINT check done <ID> 3.1.2.2 --note "code-review high + repo review job + rules check (CLAUDE.md, .ai/style.md, pr-policy.md): 2 findings fixed" --commit api=653ada2
-SPRINT check done <ID> 4.1001 --note "security-review + rules check: 0 findings; not security-sensitive" --commit api=<HEAD> --commit web=<HEAD>
+SPRINT check done <ID> 4.1002 --note "security-review + rules check: 0 findings; not security-sensitive" --commit api=<HEAD> --commit web=<HEAD>
 ```
 
 - The CLI refuses a review tick without `--note` and a `--commit <repo>=<sha>` per repo reviewed,
   and never accepts n/a for a review.
-- **Final reviews (4.1000, 4.1001) run on the latest commit**: the CLI refuses a commit that isn't
+- **Final reviews (4.1001, 4.1002) run on the latest commit**: the CLI refuses a commit that isn't
   each repo's current HEAD. They're never "covered by the phase reviews".
 - A commit after a final review makes it stale: `SPRINT reviews <ID>` lists them, and
   `/sprint:status` and the hook show them; `SPRINT reviews <ID> --reopen` reopens them to run again.
