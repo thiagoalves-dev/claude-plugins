@@ -7,7 +7,8 @@ allowed-tools: Bash Read Write Edit Grep Glob AskUserQuestion
 # sprint:start — one item, from the tool to an approved-ready plan
 
 `SPRINT = python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sprint.py" -C <project root>`. No `.sprint.json`
-→ suggest `/sprint:connect`. Stop. No `<ID>` → ask for it (only the id is needed).
+→ suggest `/sprint:connect`. Stop. No `<ID>` → ask for it (only the id is needed). A bare number → a row of
+the last `/sprint:list`: `SPRINT queue-row <N>` gives the id.
 
 The checklist entries 1.1–1.3 are this skill's job: do them, tick them, and never hand them to the
 person unless something can't be found. Rules: [checklist.md](../../references/checklist.md).

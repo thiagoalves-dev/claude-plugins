@@ -17,6 +17,7 @@ A section that's missing uses its defaults (or, for optional features, leaves th
 | `pull_requests` | `stack` (one stacked PR per phase), `max_lines`, `max_files` | `true`, 400, 15 | `SPRINT pr-config` |
 | `review` | `level` for `/code-review`, `rules`: company rule files every review checks against | `high`, none | `SPRINT review-config` |
 | `environments` | Per repo: `setup` and `teardown` commands for a worktree's local environment | none: the repo's own docs | edit the file |
+| `priorities` | `order`: priority names, highest first; `unset_as`: where an item without a priority sorts in `/sprint:list` (one of the names, in board order with those) | the tool's names (Jira: Highest…Lowest; Linear: Urgent…Low); unset items last | `SPRINT priority-config --order A,B,… --unset-as Medium` |
 | `points` | The story-points strategy (below) | off | `SPRINT points-config` |
 
 ## `points` — story points

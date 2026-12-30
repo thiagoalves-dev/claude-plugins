@@ -44,6 +44,13 @@ Tickets are often handed out in a meeting or chat and left unassigned in Jira, s
 query can miss them. When the person names tickets as theirs, `/sprint:start` adds them; offer to
 assign them in Jira (a write, on their go) or to set a `filter`.
 
+## Not-started list
+
+`searchJiraIssuesUsingJql`: `project = <project> AND sprint in openSprints() AND statusCategory =
+"To Do" AND (<filter>) ORDER BY Rank ASC`, `<filter>` = the `filter` setting or `assignee =
+currentUser()`; fields `summary, issuetype, priority, status` plus the points estimate field when
+points are on. Priority: `priority.name` (empty when unset or "None").
+
 ## In-progress status
 
 - **Has it started?** The ticket's `status.statusCategory.key`: `new` → not started, whatever the

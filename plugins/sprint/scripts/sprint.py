@@ -70,6 +70,15 @@
   reviews ID [--reopen]                   ticked final reviews made stale by a later commit
   size --base REF [--path DIR]            lines and files changed from REF's merge base to the
                                           working tree, against the PR size limits
+  queue [--json] < ROWS.json               the not-started list: reads the person's not-started
+                                          items of the current sprint (JSON list in board order:
+                                          id, title, type, priority, points), sorts them by priority
+                                          (board order inside one), prints the table and keeps it
+                                          for `queue-row`
+  queue-row N                             the item at row N of the last list
+  priority-config [--order A,B,…|tool] [--unset-as NAME|last]
+                                          show or change the priority order and where items
+                                          without a priority sort
   points ID estimate|final VALUE|skip [--reason TEXT]
                                           the person's answer on story points: records it on the
                                           item, ticks the points entry and says which tool field to
@@ -825,6 +834,95 @@ def cmd_points_config(proj, a):
     out({**proj.points, "marked_na": marked})
 
 
+QUEUE_FILE = ".last-list.json"
+UNSET = "Not set"
+
+
+def sort_queue(rows, order, unset_as):
+    """Priority first (highest first; an unknown name after the known ones), board order inside."""
+    rank = {name.lower(): i for i, name in enumerate(order)}
+    unset_rank = rank.get((unset_as or "").lower(), len(order) + 1)
+
+    def key(pair):
+        i, r = pair
+        p = (r.get("priority") or "").strip()
+        if not p or p.lower() in ("none", "no priority", UNSET.lower()):
+            return (unset_rank, i)  # sorts as `unset_as`, in board order with those
+        return (rank.get(p.lower(), len(order)), i)
+    return [r for _, r in sorted(enumerate(rows), key=key)]
+
+
+def cmd_queue(proj, a):
+    try:
+        rows = json.loads(sys.stdin.read() or "[]")
+    except json.JSONDecodeError as e:
+        fail(f"queue reads a JSON list on stdin: {e}")
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or not r.get("id") for r in rows):
+        fail("queue reads a JSON list of objects, each with at least an id")
+    pr = proj.priorities
+    rows = sort_queue(rows, pr["order"], pr["unset_as"])
+    for n, r in enumerate(rows, 1):
+        r["n"] = n
+        r["priority"] = (r.get("priority") or "").strip() or UNSET
+        if r["priority"].lower() in ("none", "no priority"):
+            r["priority"] = UNSET
+        r.setdefault("url", proj.url(r["id"]) or "")
+    (proj.sprints_dir / QUEUE_FILE).write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+    if a.json:
+        return out(rows)
+    conn = proj.connector
+    if not rows:
+        print(f"No not-started {conn.plural} of yours in the current {conn.sprint_word}.")
+        return
+    points = proj.points["enabled"]
+    head = "| # | Priority | " + conn.noun.capitalize() + " | Type | What it is |" + (" Points |" if points else "")
+    print(head)
+    print("|---|---|---|---|---|" + ("---|" if points else ""))
+    for r in rows:
+        link = f"[{r['id']}]({r['url']})" if r.get("url") else r["id"]
+        title = str(r.get("title", "")).replace("|", "\\|")
+        cells = [str(r["n"]), r["priority"], link, str(r.get("type") or "—"), title]
+        if points:
+            cells.append(str(r.get("points") or "—"))
+        print("| " + " | ".join(cells) + " |")
+
+
+def cmd_queue_row(proj, a):
+    f = proj.sprints_dir / QUEUE_FILE
+    if not f.exists():
+        fail("no list yet: run /sprint:list first")
+    rows = json.loads(f.read_text())
+    if not 1 <= a.n <= len(rows):
+        fail(f"no row {a.n} in the last list (1–{len(rows)})")
+    out(rows[a.n - 1])
+
+
+def cmd_priority_config(proj, a):
+    raw = dict(proj.config.get("priorities") or {})
+    before = dict(raw)
+    if a.order is not None:
+        if a.order.strip().lower() == "tool":
+            raw.pop("order", None)
+        else:
+            raw["order"] = [x.strip() for x in a.order.split(",") if x.strip()]
+    if a.unset_as is not None:
+        val = a.unset_as.strip()
+        order = raw.get("order") or list(proj.connector.priorities)
+        if val.lower() in ("", "last"):
+            raw.pop("unset_as", None)
+        elif val.lower() not in [o.lower() for o in order]:
+            fail(f"{val!r} isn't one of the priorities: {', '.join(order)}")
+        else:
+            raw["unset_as"] = next(o for o in order if o.lower() == val.lower())
+    if raw != before:
+        if raw:
+            proj.config["priorities"] = raw
+        else:
+            proj.config.pop("priorities", None)
+        proj.save_config()
+    out(proj.priorities)
+
+
 def cmd_statuses(proj, a):
     cur = dict(proj.config.get("statuses") or {})
     changed = False
@@ -1111,6 +1209,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("hook")
     s = sub.add_parser("size"); s.add_argument("--base", required=True); s.add_argument("--path")
     s = sub.add_parser("statuses"); s.add_argument("--in-progress"); s.add_argument("--on-stage")
+    s = sub.add_parser("queue"); s.add_argument("--json", action="store_true")
+    s = sub.add_parser("queue-row"); s.add_argument("n", type=int)
+    s = sub.add_parser("priority-config"); s.add_argument("--order"); s.add_argument("--unset-as")
     s = sub.add_parser("points"); s.add_argument("id"); s.add_argument("kind", choices=["estimate", "final"])
     s.add_argument("value"); s.add_argument("--reason")
     s = sub.add_parser("points-config"); g = s.add_mutually_exclusive_group()
@@ -1132,7 +1233,8 @@ COMMANDS = {
     "check": cmd_check, "checklist": cmd_checklist, "bind": cmd_bind, "which": cmd_which,
     "hook": cmd_hook, "size": cmd_size, "pr-config": cmd_pr_config, "statuses": cmd_statuses,
     "review-config": cmd_review_config, "review-context": cmd_review_context, "reviews": cmd_reviews,
-    "approve": cmd_approve, "points": cmd_points, "points-config": cmd_points_config, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
+    "approve": cmd_approve, "points": cmd_points, "queue": cmd_queue, "queue-row": cmd_queue_row,
+    "priority-config": cmd_priority_config, "points-config": cmd_points_config, "repo": cmd_repo, "fresh": cmd_fresh, "env": cmd_env,
 }
 
 
