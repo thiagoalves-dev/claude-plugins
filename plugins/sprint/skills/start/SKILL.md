@@ -15,16 +15,21 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
 1. **Fetch** the item from the configured tool ("One item" in
    `references/connectors/<connector>.md`): title, type, priority, status, description, comments,
    attachments, links (related PRs, other items, documents). Not found → say so in the tool's words
-   ("no Jira ticket PROJ-9"). Stop.
+   ("no Jira ticket PROJ-9"): probably a wrong id. Stop.
+   **Only two red flags stop the start** (one question, then go on or stop as the person says):
+   - **assigned to someone else** (not the connected account; unassigned is fine): "PROJ-9 is
+     assigned to Sam: start it anyway?";
+   - **already finished** (Jira status category `done`; Linear state type `completed` or
+     `canceled`): "PROJ-9 is Done: start it anyway?".
+   Nothing else is questioned: the person picked the id from the board. A status like Draft,
+   Backlog, Triage or To Do is simply "not started", whatever the team calls it.
    **Move it to in progress — the first thing, no go needed.** If the item hasn't started in the
-   tool (a to-do / backlog / unstarted status), move it to the project's in-progress status:
+   tool (any to-do / draft / backlog / unstarted status), move it to the project's in-progress status:
    `SPRINT statuses` → `in_progress`. Not set → find it from the tool ("In-progress status" in the
    connector file): one candidate → use it and save it (`SPRINT statuses --in-progress "<name>"`);
    several → ask once which one this team uses, then save it. Teams name it differently ("In
    Progress", "In Development", "Doing", "Started"…): always the saved name, never a guess. Already
-   started, in review or later → leave it. A pre-start state that means "not ready" (e.g. Draft,
-   Blocked) → say so and ask whether it can start; move it on the go. Say the move in one line and
-   log it with step 6.
+   started, in review or later → leave it. Say the move in one line and log it with step 6.
 2. **File:** `SPRINT show <ID>`.
    - none → `SPRINT add <ID> …` with the mapping from the connector file (this creates the
      default checklist);
@@ -32,8 +37,7 @@ person unless something can't be found. Rules: [checklist.md](../../references/c
    - exists → it's a resume: update `Tool status` and go to `/sprint:status <ID>` behaviour.
    Then `SPRINT bind <ID> --session ${CLAUDE_SESSION_ID}`: the `sprint` hook now keeps this item's
    requirements and standards in the context of every prompt.
-   Write `## Summary` from the description and comments (no personal data). If the item is in a
-   pre-start state (e.g. Draft), say so and ask whether it can start before going further.
+   Write `## Summary` from the description and comments (no personal data).
    **1.1** Read every attachment, linked document and artifact the tool or the person gives. One
    that can't be opened → `SPRINT check add <ID> 1.1 "<what's missing>: where is it?" --flag`.
    Tick 1.1 when everything readable is read.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 — 2026-12-30
+
+- **`/sprint:start` stops only for real red flags**: an id that isn't found, an item assigned to
+  someone else, or one already finished (Jira category `done`; Linear `completed`/`canceled`). A
+  status like Draft, Backlog or Triage is no longer questioned: it's "not started", moved to in
+  progress without asking, whatever the team calls it. Unassigned items start normally.
+
 ## 0.8.0 — 2026-12-18
 
 - **The checklist stays true.** Finished work no longer piles up as open entries:
