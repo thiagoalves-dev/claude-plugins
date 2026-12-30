@@ -116,9 +116,10 @@ way. After approval, `/sprint:approve` creates the phases, then the worktrees (2
    and PR; 5.1002 runs again once it's merged.
 4. **5.1003 on stage / ready for QA**: move the item to the saved `statuses.on_stage` (found once
    from the tool, "On-stage status" in the connector file, saved with `SPRINT statuses --on-stage`)
-   (no extra go once 5.1002 passed). Then draft a comment mentioning the reporter in the tool's own
-   syntax ("@<reporter> this is on stage and ready for QA."), show it to the person and post it only
-   after they approve it. A tool without that status → say so; the comment still needs the approval.
+   (no extra go once 5.1002 passed). Then draft the comment mentioning the reporter in the tool's own
+   syntax ("@<reporter> this is on stage and ready for QA."), show it to the person and post it
+   **only after they approve it**, edited as they say. A tool without that status → say so; the
+   comment still waits for the approval.
 5. **5.1004 cleanup**, after every PR merged:
    1. For each repo: the worktree has no uncommitted changes (`git status --short`) and nothing
       unpushed (`git log @{u}..`). Anything left → a ⚠️ entry, stop.
@@ -186,16 +187,16 @@ entries) into the context on every prompt of a session bound to the item, so it 
 
 - **The tool must hold every requirement.** At start (1.2), anything that defines the item but isn't
   in its description (an attachment, a linked doc, a conversation) is posted to the tool: the
-  description if it can be edited, otherwise a comment headed "Requirements". Show the exact
-  draft first and post it only after the person approves it. The checklist itself is not posted.
+  description if it can be edited, otherwise a comment headed "Requirements". This write needs no
+  extra go. The checklist itself is not posted.
 - **Not a requirement → flag it.** Work that goes against a requirement, or isn't one of them
   (something the agent would add on its own, a "nice to have", an assumption), is never just built:
   it becomes a ⚠️ entry (`--flag`), shown first everywhere, and the work on it waits for the person.
 - **Changing a requirement:** the proposal becomes a ⚠️ entry and an open question
   (`SPRINT question add`), naming who has to answer. It stays pending until every answer is in and
-  the person decides. Then: `SPRINT decide`, update `## Requirements`, draft a comment headed
-  **"Requirement changed:"** or **"Requirement added:"**, show it and post it after the person
-  approves it, close the ⚠️ entry and resolve the question. The item can't be Done while a change is pending.
+  the person decides. Then: `SPRINT decide`, update `## Requirements`, and post a comment to the
+  tool headed **"Requirement changed:"** or **"Requirement added:"** (no extra go needed), close the
+  ⚠️ entry and resolve the question. The item can't be Done while a change is pending.
 
 ## Standards: always on
 
