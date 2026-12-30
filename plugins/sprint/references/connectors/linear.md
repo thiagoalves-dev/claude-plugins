@@ -31,6 +31,12 @@ Look for Linear tools in the session (names containing `Linear`, e.g. `get_issue
 Map to `SPRINT add` / `update`: `--title` title, `--assignee` the assignee's name (empty when unassigned), `--type` first label or "Issue", `--priority` priority name,
 `--tool-status` workflow state name, `--summary` 3–6 lines from the description and comments.
 
+## Not-started list
+
+`list_issues` for the team, assignee me (or the `filter` setting), cycle = current, state type
+`triage`, `backlog` or `unstarted`, in the team's manual order. Priority: Urgent, High, Medium, Low;
+"No priority" → empty. Points: the issue's `estimate` when points are on.
+
 ## In-progress status
 
 - **Has it started?** The issue's workflow state `type`: `triage`, `backlog` or `unstarted` → not

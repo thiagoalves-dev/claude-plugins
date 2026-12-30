@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0 — 2026-12-30
+
+- **`/sprint:list`**: the person's not-started items in the current sprint, read live from the tool
+  ("not started" is the tool's to-do category, whatever the status is called), in one table ordered
+  by priority with the board's order inside each: #, priority, linked id, type, a short plain title,
+  and points when configured. `/sprint:list start 3` (or `/sprint:start 3`) starts row 3.
+- `sprint.py queue` sorts and prints the list (rows as JSON on stdin) and keeps it for
+  `sprint.py queue-row N`.
+- **`priorities`** in `.sprint.json` (`sprint.py priority-config`): the priority order (the tool's
+  by default) and where items without a priority sort (`--unset-as Medium`; default: last). They
+  still show "Not set".
+
 ## 0.10.0 — 2026-12-30
 
 - **Story points, with each project's own strategy.** A `points` section in `.sprint.json`

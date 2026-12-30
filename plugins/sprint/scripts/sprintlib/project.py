@@ -144,6 +144,14 @@ class Project:
         cfg["enabled"] = bool(raw) and bool(raw.get("enabled", True))
         return cfg
 
+    @property
+    def priorities(self) -> dict:
+        """Priority names highest first (the tool's, unless the project names its own) and where an
+        item without one sorts (`unset_as`: one of the names; empty → after all of them)."""
+        raw = self.config.get("priorities") or {}
+        return {"order": list(raw.get("order") or self.connector.priorities),
+                "unset_as": raw.get("unset_as", "")}
+
     def save_config(self) -> None:
         self.config_path.write_text(json.dumps(self.config, indent=2) + "\n")
 

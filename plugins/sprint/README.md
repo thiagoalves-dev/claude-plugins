@@ -35,6 +35,7 @@ session, another machine) and pick up exactly where you left off.
 | `/sprint:sessions` | Every item in progress across all sessions, linked to the tool, with a short status each |
 | `/sprint:start <ID>` | Fetches the item by id from the tool, moves it to your team's in-progress status if it hasn't started (asking only when it's assigned to someone else or already finished), creates its file and checklist, writes down its requirements (in the file and the tool) and the repos' standards, writes the plan in phases, and stops for your approval |
 | `/sprint:approve [ID]` | **Only you run it** (the agent can't): approves the plan, creates the phases, then one worktree per repo on your go, with each repo's local environment set up |
+| `/sprint:list [start N]` | Your not-started items in the current sprint, read live from the tool, ordered by priority (board order inside one), with points when configured; `start 3` starts row 3 |
 | `/sprint:checklist [all] [ID]` | The checklist of this session's item (no id needed): a progress bar, ⚠️ entries first, each section with its counts and open entries, one line per phase (the current one with its open steps); `all` shows every entry |
 
 ## Setup

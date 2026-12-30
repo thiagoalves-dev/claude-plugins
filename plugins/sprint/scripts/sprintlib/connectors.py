@@ -23,6 +23,7 @@ class Connector:
     required: tuple = ()
     url_template: str = ""
     id_pattern: str = r"^[A-Z][A-Z0-9]+-\d+$"
+    priorities: tuple = ()  # the tool's priority names, highest first
 
     def url(self, settings: dict, item_id: str) -> Optional[str]:
         try:
@@ -38,6 +39,7 @@ class Connector:
             "name": self.name, "label": self.label, "noun": self.noun, "plural": self.plural,
             "sprint_word": self.sprint_word, "session_connector": self.session_connector,
             "settings": dict(self.settings), "required": list(self.required),
+            "priorities": list(self.priorities),
         }
 
 
@@ -53,6 +55,7 @@ REGISTRY: Dict[str, Connector] = {
         },
         required=("site", "project", "board"),
         url_template="https://{site}/browse/{id}",
+        priorities=("Highest", "High", "Medium", "Low", "Lowest"),
     ),
     "linear": Connector(
         name="linear", label="Linear", noun="issue", plural="issues", sprint_word="cycle",
@@ -64,6 +67,7 @@ REGISTRY: Dict[str, Connector] = {
         },
         required=("workspace", "team"),
         url_template="https://linear.app/{workspace}/issue/{id}",
+        priorities=("Urgent", "High", "Medium", "Low"),
     ),
 }
 

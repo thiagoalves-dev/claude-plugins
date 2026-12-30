@@ -919,6 +919,39 @@ class Cli(unittest.TestCase):
         self.C("add", "PROJ-4", "--title", "After turning it off")
         self.assertNotIn("Story points", json.loads(self.C("show", "PROJ-4")[1])["sections"]["Checklist"])
 
+    def test_not_started_list(self):
+        self.setup_sprint()
+        rows = [{"id": "PROJ-5", "title": "Fix the export", "type": "Bug", "priority": "Low"},
+                {"id": "PROJ-6", "title": "Add search", "type": "Story", "priority": ""},
+                {"id": "PROJ-7", "title": "Crash on save", "type": "Bug", "priority": "Highest"},
+                {"id": "PROJ-8", "title": "New report", "type": "Story", "priority": "Medium"},
+                {"id": "PROJ-9", "title": "Odd one", "type": "Task", "priority": "None"}]
+        def queue(*extra):
+            with mock.patch("sys.stdin", io.StringIO(json.dumps(rows))):
+                return self.C("queue", *extra)
+        code, out, err = queue("--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([r["id"] for r in json.loads(out)], ["PROJ-7", "PROJ-8", "PROJ-5", "PROJ-6", "PROJ-9"])
+        # items without a priority sort as Medium, in board order with the Medium ones
+        self.assertEqual(json.loads(self.C("priority-config", "--unset-as", "medium")[1]),
+                         {"order": ["Highest", "High", "Medium", "Low", "Lowest"], "unset_as": "Medium"})
+        self.assertEqual(self.C("priority-config", "--unset-as", "Huge")[0], 1)
+        code, out, _ = queue()
+        lines = [l for l in out.splitlines() if l.startswith("| ") and not l.startswith("| #")]
+        self.assertEqual([l.split(" | ")[2].split("]")[0].strip("[") for l in lines],
+                         ["PROJ-7", "PROJ-6", "PROJ-8", "PROJ-9", "PROJ-5"])
+        self.assertIn("| 2 | Not set | [PROJ-6](https://acme.atlassian.net/browse/PROJ-6) | Story | Add search |", out)
+        self.assertNotIn("Points", out)
+        self.assertEqual(json.loads(self.C("queue-row", "2")[1])["id"], "PROJ-6")
+        self.assertEqual(self.C("queue-row", "9")[0], 1)
+        self.C("points-config", "--enable", "--scale", "1,2,3")
+        rows[0]["points"] = 3
+        out = queue()[1]
+        self.assertIn("| Points |", out)
+        self.assertIn("| Fix the export | 3 |", out)
+        rows.clear()
+        self.assertIn("No not-started tickets of yours in the current sprint.", queue()[1])
+
     def test_linear_nouns(self):
         self.C("init", "linear", "--set", "workspace=acme", "--set", "team=ENG")
         self.C("sprint-new", "--name", "Cycle 4", "--start", "2026-12-01")
