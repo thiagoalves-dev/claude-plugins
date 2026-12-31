@@ -15,6 +15,7 @@ working directory unless the person named another project).
 | **Mark done** | `TODO -q done <id>`. If it has a `source`, offer — separately — to close it there too (move the card, close the issue); only on a go for that. |
 | **Change date / priority** | `TODO -q set <id> --due … --priority …`. Changing the date in the source needs its own go. |
 | **Waiting on someone** | `TODO -q wait <id> --reason "<who> since <date> — trigger: <event>" [--until <chase date>]` (default chase: +5 days). The item drops to the bottom until then. |
+| **Booked** — the person says it's already scheduled ("there's an event for this", "we'll do it on Tuesday"); that statement is the go | `TODO -q set <id> --booked <date> --detail "Booked <date>: <slot>"`. `next` passes over it until that day. Find the date on the calendar if they didn't say it. |
 | **Delay it** | `TODO -q snooze <id> [--days N]` (default 5): pushes the due date, from today or the current due date. |
 | **Drop it** | `TODO -q drop <id>`; note why in the project's log. |
 | **Draft a message** | Show the exact text in a fenced code block; send only on a go on that text. |

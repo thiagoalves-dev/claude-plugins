@@ -5,9 +5,11 @@
   list [--json] [--all]            the list as a table (or JSON); --all includes Done
   show ID                          one item as JSON
   row N                            the item at row N of the last table shown (1, 2, 2.1…), as JSON
-  add --title T [--priority P] [--due D] [--detail X]... [--parent ID] [--pin]
+  add --title T [--priority P] [--due D] [--booked D] [--detail X]... [--parent ID] [--pin]
       [--source S] [--waiting W]   add an item; prints its id
-  set ID [--title T] [--priority P|none] [--due D|none] [--pin|--unpin] [--detail X]...
+  set ID [--title T] [--priority P|none] [--due D|none] [--booked D|none] [--pin|--unpin] [--detail X]...
+                                   --booked: the work has a slot on that date (a calendar block);
+                                   `next` passes over the item until then
   done ID | reopen ID | drop ID
   wait ID --reason R [--until D]   move to Waiting until a chase date (default: today + 5 days)
   unwait ID                        back to Open
@@ -33,7 +35,8 @@
   refresh [--json]                 everything before picking an item, in one call: script syncs,
                                    assisted candidates saved to a file, order, save, row numbers;
                                    prints a few short lines (what's left for the agent to collect)
-  next [N]                         row N (default 1) of the list as it is now, as a short text block
+  next [N]                         row N of the list as it is now, as a short text block; without N,
+                                   the first open row not booked for a later date
 
 Global: -C DIR runs as if started in DIR; -q prints one short line instead of JSON. Dates are YYYY-MM-DD.
 Priorities: high, medium, low. Output is JSON unless noted.
@@ -128,6 +131,33 @@ def fmt_due(due, t):
     return f"⚠️ {s}" if d <= t else s
 
 
+def fmt_day(day, t):
+    d = dt.date.fromisoformat(day)
+    return d.strftime("%m-%d") if d.year == t.year else day
+
+
+def booked_later(it, t):
+    """The item's work has a slot after today, so `next` passes over it until that day."""
+    return bool(it.booked) and dt.date.fromisoformat(it.booked) > t
+
+
+def first_row(todo, view, t):
+    """The first top-level row to work on: open and not booked for a later date.
+    Returns (label, item, [items passed over because they're booked])."""
+    passed = []
+    for label, item_id in view.items():
+        if "." in label:
+            continue
+        it = todo.find(item_id)
+        if it.status != "open":
+            break  # waiting rows come last
+        if booked_later(it, t):
+            passed.append(it)
+            continue
+        return label, it, passed
+    return None, None, passed
+
+
 def table(todo, cfg, include_done=False):
     """The table, and the row numbers it shows: {"1": <item id>, "2.1": …}. Rows are numbered in
     display order; item ids stay internal."""
@@ -149,6 +179,8 @@ def table(todo, cfg, include_done=False):
                 title = f"✅ {title}"
             if it.pinned:
                 title = f"📌 {title}"
+            if it.booked and it.status == "open":
+                title += f" · 🗓️ {fmt_day(it.booked, t)}"
             src = integ.source_label(it.source)
             view[str(n)] = it.id
             rows.append((str(n), PRIORITY_EMOJI.get(it.priority, ""), fmt_due(it.due, t), title, src))
@@ -222,13 +254,14 @@ def cmd_show(a, proj, todo):
 
 
 def cmd_add(a, proj, todo):
-    pr, due = parse_priority(a.priority), parse_date(a.due)
+    pr, due, booked = parse_priority(a.priority), parse_date(a.due), parse_date(a.booked)
     if a.source and todo.find_source(a.source):
         fail(f"source {a.source} is already item #{todo.find_source(a.source).id}")
     parent = need(todo, a.parent) if a.parent else None
     it = Item(id=todo.next_id(parent), title=a.title.strip(),
               priority=None if pr in (None, "none") else pr,
               due=None if due in (None, "none") else due,
+              booked=None if booked in (None, "none") else booked,
               pinned=a.pin, source=a.source, details=a.detail or [])
     if a.waiting and parent is None:
         it.status, it.waiting = "waiting", a.waiting
@@ -254,6 +287,9 @@ def cmd_set(a, proj, todo):
     due = parse_date(a.due)
     if due:
         it.due = None if due == "none" else due
+    booked = parse_date(a.booked)
+    if booked:
+        it.booked = None if booked == "none" else booked
     if a.pin:
         it.pinned = True
     if a.unpin:
@@ -636,8 +672,11 @@ def cmd_refresh(a, proj, todo):
     state["view"] = view
     proj.save_state(state)
     first = todo.find(view["1"]) if "1" in view else None
+    label, pick, passed = first_row(todo, view, today())
     res = {"synced": results, "skipped": skipped, "collect": collect, "resurfaced": back,
-           "row1": ({"id": first.id, "title": first.title, "status": first.status} if first else None)}
+           "row1": ({"id": first.id, "title": first.title, "status": first.status} if first else None),
+           "next": ({"row": label, "id": pick.id, "title": pick.title} if pick else None),
+           "booked": [{"id": i.id, "title": i.title, "booked": i.booked} for i in passed]}
     if a.json:
         out(res)
         return
@@ -666,13 +705,18 @@ def _refresh_lines(res):
             lines.append(f"{c['integration']}: read {c['url']}")
         else:
             lines.append(f"{c['integration']}: collect (references/agent-sync.md)")
-    r1 = res["row1"]
+    r1, nx = res["row1"], res["next"]
     if r1 is None:
         lines.append("row 1: the list is empty")
     elif r1["status"] == "waiting":
         lines.append("row 1: nothing open (every item is waiting)")
     else:
         lines.append(f"row 1: {r1['title']} (id {r1['id']})")
+    if res["booked"]:
+        lines.append("booked for later, passed over: "
+                     + ", ".join(f"{b['title']} (id {b['id']}, {b['booked']})" for b in res["booked"]))
+        lines.append(f"next: row {nx['row']}: {nx['title']} (id {nx['id']})" if nx
+                     else "next: nothing open before its booked date")
     return lines
 
 
@@ -682,20 +726,34 @@ def cmd_next(a, proj, todo):
     state = proj.state()
     state["view"] = view
     proj.save_state(state)
-    label = (a.n or "1").lstrip("#")
-    item_id = view.get(label)
-    if item_id is None:
-        print("the list is empty" if not view else f"no row {label}")
-        return
-    it = todo.find(item_id)
-    if it.status == "waiting" and label == "1":
-        print("nothing open: every item is waiting")
-        return
     t = today()
+    note = []
+    if a.n:
+        label = a.n.lstrip("#")
+        item_id = view.get(label)
+        if item_id is None:
+            print("the list is empty" if not view else f"no row {label}")
+            return
+        it = todo.find(item_id)
+    else:
+        if not view:
+            print("the list is empty")
+            return
+        label, it, passed = first_row(todo, view, t)
+        if passed:
+            note = ["passed over, booked for later: "
+                    + ", ".join(f"{p.title} ({p.booked})" for p in passed)]
+        if it is None:
+            print(note[0] if passed else "nothing open: every item is waiting")
+            if passed:
+                print("nothing open before its booked date")
+            return
     head = [f"#{label}", PRIORITY_EMOJI.get(it.priority, "") or "no priority",
             f"due {fmt_due(it.due, t)}" if it.due else "no due date", f"id {it.id}"]
     if it.status != "open":
         head.append(it.status + (f" — {it.waiting}" if it.waiting else ""))
+    if it.booked:
+        head.append(f"booked {fmt_day(it.booked, t)}")
     lines = [" · ".join(head), it.title]
     if it.source:
         lines.append(f"source: {it.source}")
@@ -705,7 +763,7 @@ def cmd_next(a, proj, todo):
     lines += [f"- {d}" for d in it.details]
     open_kids = [c for c in it.children if not c.done]
     lines += [f"  ↳ {c.title} (id {c.id})" for c in open_kids]
-    print("\n".join(lines))
+    print("\n".join(lines + note))
 
 
 def cmd_state(a, proj, todo):
@@ -731,11 +789,11 @@ def main(argv=None):
     s = sub.add_parser("show"); s.add_argument("id")
     sub.add_parser("row").add_argument("n")
     s = sub.add_parser("add")
-    s.add_argument("--title", required=True); s.add_argument("--priority"); s.add_argument("--due")
+    s.add_argument("--title", required=True); s.add_argument("--priority"); s.add_argument("--due"); s.add_argument("--booked")
     s.add_argument("--detail", action="append"); s.add_argument("--parent"); s.add_argument("--pin", action="store_true")
     s.add_argument("--source"); s.add_argument("--waiting"); s.add_argument("--no-order", action="store_true")
     s = sub.add_parser("set"); s.add_argument("id")
-    s.add_argument("--title"); s.add_argument("--priority"); s.add_argument("--due")
+    s.add_argument("--title"); s.add_argument("--priority"); s.add_argument("--due"); s.add_argument("--booked")
     s.add_argument("--pin", action="store_true"); s.add_argument("--unpin", action="store_true"); s.add_argument("--detail", action="append")
     for name in ("done", "reopen", "drop", "unwait"):
         sub.add_parser(name).add_argument("id")

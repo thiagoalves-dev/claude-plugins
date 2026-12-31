@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 — 2026-12-31
+
+- **Booked items.** A new `🗓️ date` token says the item's work already has a slot (a calendar
+  block). `todo.py set|add --booked D|none` sets it. `todo.py next` (no row number) and `refresh`
+  pass over open rows booked for a later date and name them; they come up again on their booked
+  day. Asking for a row by number still shows it. The table marks them `· 🗓️ MM-DD`.
+- **`/todo:next` books by itself.** When its check finds a future calendar event for the item, it
+  records the booked date and moves on to the next row instead of asking whether to work on it
+  before the slot. `references/next-actions.md` gets a **Booked** action for when the person says
+  it's already scheduled.
+
 ## 0.11.0 — 2026-12-23
 
 - **`/todo:list` runs in the background.** It's a forked skill now (`context: fork`,

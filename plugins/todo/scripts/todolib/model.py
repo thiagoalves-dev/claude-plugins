@@ -22,7 +22,8 @@ Format v1 — one file per project:
 
 Item line: checkbox, `#id`, optional priority (🔴 high, 🟡 medium, 🟢 low), the
 title in `**bold**`, then optional tokens in any order: `📅 date` (due),
-`📌` (pinned), `⏳ text` (what it waits on), `✅ date` (completed),
+`📌` (pinned), `🗓️ date` (booked: the work has a slot on that date, so `next`
+passes over it until then), `⏳ text` (what it waits on), `✅ date` (completed),
 `` `source:external-id` `` (where it came from).
 """
 from __future__ import annotations
@@ -53,8 +54,9 @@ ITEM_RE = re.compile(
 DATE = r"\d{4}-\d{2}-\d{2}"
 DUE_RE = re.compile(r"📅\s*(" + DATE + r")")
 DONE_RE = re.compile(r"✅\s*(" + DATE + r")")
+BOOKED_RE = re.compile(r"🗓\ufe0f?\s*(" + DATE + r")")
 SOURCE_RE = re.compile(r"`([a-z][a-z0-9_-]*:[^`]+)`")
-WAIT_RE = re.compile(r"⏳\s*(.+?)(?=\s+(?:📅|📌|✅|`)|$)")
+WAIT_RE = re.compile(r"⏳\s*(.+?)(?=\s+(?:📅|🗓|📌|✅|`)|$)")
 
 
 class FormatError(ValueError):
@@ -68,6 +70,7 @@ class Item:
     status: str = "open"  # open | waiting | done
     priority: Optional[str] = None  # high | medium | low | None
     due: Optional[str] = None  # YYYY-MM-DD
+    booked: Optional[str] = None  # YYYY-MM-DD: the work has a slot that day; `next` passes over it until then
     pinned: bool = False
     waiting: Optional[str] = None
     completed: Optional[str] = None
@@ -87,6 +90,7 @@ class Item:
             "status": "done" if self.done else self.status,
             "priority": self.priority,
             "due": self.due,
+            "booked": self.booked,
             "pinned": self.pinned,
             "waiting": self.waiting,
             "completed": self.completed,
@@ -138,11 +142,13 @@ def _parse_line(m: re.Match) -> Item:
     done = DONE_RE.search(rest)
     src = SOURCE_RE.search(rest)
     wait = WAIT_RE.search(rest)
+    booked = BOOKED_RE.search(rest)
     return Item(
         id=m.group("id"),
         title=m.group("title").strip(),
         priority=EMOJI_PRIORITY.get(m.group("prio") or ""),
         due=due.group(1) if due else None,
+        booked=booked.group(1) if booked else None,
         pinned="📌" in rest,
         waiting=wait.group(1).strip() if wait else None,
         completed=done.group(1) if done else None,
@@ -234,6 +240,8 @@ def _render_item(it: Item, indent: int) -> List[str]:
     parts.append(f"**{it.title}**")
     if it.due:
         parts.append(f"📅 {it.due}")
+    if it.booked:
+        parts.append(f"🗓️ {it.booked}")
     if it.pinned:
         parts.append("📌")
     if it.waiting:
