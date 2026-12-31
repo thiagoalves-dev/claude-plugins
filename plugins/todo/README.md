@@ -87,6 +87,8 @@ Default order, applied after every sync:
 
 Waiting items sort the same way in their own group, always below the open ones; each has a chase date (its due date), and on that date it moves back to Open as overdue. Done items: most recently completed first.
 
+**Booked** items (`🗓️ date`: the work already has a slot, such as a calendar block) keep their place in the table, but `/todo:next` passes over them until their booked day. `/todo:next` books an item by itself when its check finds the slot on the calendar.
+
 **Rules** are plain-text adjustments a project adds on top (`/todo:rules add …`), for example *"Current
 undated requests from people come right after overdue items; items due more than 3 days out go
 below them."* After the default order, the agent applies the rules and saves the result with
@@ -123,6 +125,7 @@ below them."* After the default order, the agent applies the rules and saves the
 | `**title**` | Required |
 | `📅 YYYY-MM-DD` | Due date |
 | `📌` | Pinned to the top |
+| `🗓️ date` | Booked: the work already has a slot that day (a calendar block). `/todo:next` passes over the item until then; the table still shows it |
 | `⏳ text` | What a Waiting item waits on (who, since when, the trigger) |
 | `✅ YYYY-MM-DD` | Completed on |
 | `` `integration:id` `` | Where the item came from, e.g. `` `trello:5f3a1b` ``, `` `linear:ENG-5298` `` |
@@ -171,8 +174,8 @@ unless noted. `-C DIR` runs it for the project in `DIR`; `-q` prints one short l
 | `list [--json] [--all]` | The list as a table (or JSON); `--all` includes Done |
 | `show ID` | One item as JSON |
 | `row N` | The item at row N of the last table shown (1, 2, 2.1…), as JSON |
-| `add --title T [--priority P] [--due D] [--detail X]… [--parent ID] [--pin] [--source S] [--waiting W]` | Add an item; prints its id |
-| `set ID [--title] [--priority P\|none] [--due D\|none] [--pin\|--unpin] [--detail X]…` | Change an item |
+| `add --title T [--priority P] [--due D] [--booked D] [--detail X]… [--parent ID] [--pin] [--source S] [--waiting W]` | Add an item; prints its id |
+| `set ID [--title] [--priority P\|none] [--due D\|none] [--booked D\|none] [--pin\|--unpin] [--detail X]…` | Change an item; `--booked` marks the date its work is scheduled |
 | `done ID` · `reopen ID` · `drop ID` | Close, reopen, remove |
 | `wait ID --reason R [--until D]` · `unwait ID` | Move to Waiting until a chase date (default today + 5 days) / back to Open |
 | `snooze ID [--days N]` | Delay an item: push its due date N days (default 5) |
@@ -187,7 +190,7 @@ unless noted. `-C DIR` runs it for the project in `DIR`; `-q` prints one short l
 | `ingest NAME FILE` | Merge a JSON list of items an agent collected (`phone-form`: the folder of saved entries) |
 | `state NAME [KEY VALUE]` | Read / write sync state |
 | `refresh [--json]` | Everything before picking an item, in one call: script syncs, assisted candidates saved to a file outside the project, default order, save, row numbers. Prints a few short lines: what changed, drift, and what's left for the agent to collect (`gmail: 3 to judge → <file>`, `phone-form: read <url>`) |
-| `next [N]` | Row N (default 1) of the list as it is now, as a short text block; records the row numbers |
+| `next [N]` | Row N of the list as it is now, as a short text block; without N, the first open row not booked for a later date. Records the row numbers |
 
 Exit codes: `0` ok, `1` bad input or failed action, `2` no `.todo.json` found, `3` list file format
 error. Errors go to stderr as `{"error": "…"}`.

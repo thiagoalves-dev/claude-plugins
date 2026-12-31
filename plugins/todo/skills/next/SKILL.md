@@ -26,11 +26,12 @@ working directory unless the person named another project). No `.todo.json` → 
 ## 1. Pick the item
 
 - `next` (or no argument): run steps 1–5 of `${CLAUDE_PLUGIN_ROOT}/skills/list/SKILL.md` (refresh, collect, verify, rules,
-  save) without rendering the table, then `TODO next`: row 1 as a short block (it records the row
-  numbers). Never skip an open row, even one the person asked to leave alone: showing an item
-  isn't acting on it. Waiting rows sit at the bottom and are never picked: there's nothing to do on
-  them until their chase date, when `order` moves them back to Open. "nothing open" → say so in one
-  line.
+  save) without rendering the table, then `TODO next`: the first open row as a short block (it
+  records the row numbers). `TODO next` passes over rows **booked** for a later date (`🗓️`: the work
+  already has a slot, e.g. a calendar block) and names them on its last line; they come up again on
+  their booked day. Otherwise never skip an open row. Waiting rows sit at the bottom and are never
+  picked: there's nothing to do on them until their chase date, when `order` moves them back to
+  Open. "nothing open" → say so in one line.
 - A row number (`3`, `#3`, `3.2`): the row of the last table shown, `TODO row <n>` (JSON) or
   `TODO next <n>` (short). Not found → say so in one line and stop.
 - The item's `id` (in the JSON) is what every other command takes (`set`, `done`, `wait`…); in
@@ -49,6 +50,12 @@ The item line is often days old. Find out where it **actually** stands now:
   update first. Still nothing, and nothing for the person to do yet → `TODO -q wait <id> --reason
   "<same reason> — checked <date>, no update"` (new chase date, +5 days), say so in one line and
   take the next row. Don't show it.
+- **Already booked** — the check finds a future calendar event (or another scheduled slot) for this
+  item's work, and the item has no booked date yet or an older one: record it without waiting for a
+  go — `TODO -q set <id> --booked <date of the slot> --detail "Booked <date> <time>: <event title>"`
+  — then run `TODO next` again and take that row instead. Don't show the booked item and don't ask
+  whether to do work before its slot. Exception: something must happen before the slot (a deadline
+  falls before it) → show it and say so.
 - Clearly done → don't wait for a go to record it: `TODO -q set <id> --detail "Done <date>: <evidence>"`
   and `TODO -q done <id>`, then show the item with **Where it stands** saying it's closed and why, and
   move on only when asked. Closing it in the source still needs a go.

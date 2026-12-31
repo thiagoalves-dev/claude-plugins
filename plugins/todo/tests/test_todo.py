@@ -281,6 +281,32 @@ class CliTest(unittest.TestCase):
         self.assertEqual(run("next")[1], "nothing open: every item is waiting\n")
         self.assertIn("row 1: nothing open", run("refresh")[1])
 
+    def test_booked_items_are_passed_over_until_their_day(self):
+        a = run("add", "--title", "Pet insurance", "--priority", "high", "--due", "2026-11-26")[1]["added"]
+        run("add", "--title", "Call Sam", "--priority", "low")
+        self.assertEqual(run("-q", "set", a, "--booked", "2026-11-26")[1], "updated #1\n")
+        it = run("show", a)[1]
+        self.assertEqual(it["booked"], "2026-11-26")
+        text = Path("lists/todo.md").read_text()
+        self.assertIn("**Pet insurance** 📅 2026-11-26 🗓️ 2026-11-26", text)
+        self.assertEqual(parse(text).items[0].booked, "2026-11-26")  # round trip
+        self.assertIn("Pet insurance · 🗓️ 11-26", run("list")[1])
+        self.assertEqual(run("next")[1].splitlines(),
+                         ["#2 · 🟢 · no due date · id 2", "Call Sam",
+                          "passed over, booked for later: Pet insurance (2026-11-26)"])
+        self.assertIn("booked 11-26", run("next", "1")[1])  # asked by row: shown anyway
+        lines = run("refresh")[1].splitlines()
+        self.assertEqual(lines[-2:], ["booked for later, passed over: Pet insurance (id 1, 2026-11-26)",
+                                      "next: row 2: Call Sam (id 2)"])
+        run("wait", "2", "--reason", "Alex")
+        self.assertEqual(run("next")[1].splitlines()[-1], "nothing open before its booked date")
+        os.environ["TODO_TODAY"] = "2026-11-26"  # the booked day: it comes up again
+        self.assertTrue(run("next")[1].startswith("#1 · 🔴"))
+        self.assertNotIn("booked for later", run("refresh")[1])
+        run("set", a, "--booked", "none")
+        self.assertIsNone(run("show", a)[1]["booked"])
+        self.assertEqual(parse("## Open\n\n- [ ] #3 **X** ⏳ Sam 🗓️ 2026-12-01\n").items[0].waiting, "Sam")
+
     def test_refresh_lists_what_the_agent_still_collects(self):
         self.on_account("me@example.com")
         run("connect", "phone-form", "--set", "url=https://claude.ai/artifact/me")
